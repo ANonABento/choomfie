@@ -18,6 +18,7 @@ This file holds the architecture and the rules that constrain changes. Inventori
 | [docs/daemon.md](docs/daemon.md) | Daemon mode, `/usage` reporting, the control channel |
 | [docs/architecture.md](docs/architecture.md), [docs/supervisor-architecture.md](docs/supervisor-architecture.md) | Full supervisor/worker design |
 | [docs/voice-plugin.md](docs/voice-plugin.md) | Voice providers, audio pipeline, setup |
+| [docs/activity.md](docs/activity.md) | The Discord Activity: avatar in a voice call, hosting, URL mappings |
 | [docs/plugin-api.md](docs/plugin-api.md), [docs/plugins.md](docs/plugins.md) | Writing plugins |
 | [docs/webbrain.md](docs/webbrain.md) | Web brains: site adapters, the tab pool, stealth launch, login |
 | [docs/harness.md](docs/harness.md) | Harness brains: coding-agent CLIs (Antigravity `agy`) as brains |
@@ -45,6 +46,7 @@ packages/
                #   see docs/harness.md
 plugins/       # voice, browser, tutor, socials, waymond, webbrains, free, harnesses — workspace packages, each an
                #   index.ts exporting a Plugin
+               #   (activity: a Discord Activity — VRM avatar in voice — standalone server, not a Plugin; docs/activity.md)
 docs/, .claude-plugin/, .mcp.json
 ```
 

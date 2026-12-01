@@ -237,21 +237,23 @@
 - [x] `/brain` status, `bun run apibrain doctor free`
 - [x] `/model` per chat for any brain (`Brain.models()`), `/compact` for any brain (`Brain.compact()`), context carried across `/brain` switches (`carry`)
 - [x] `ask_brain` renamed `delegate`
-- [ ] Agents talking to agents: `Brain.capabilities` listed by `delegate`; `delegate` from any brain, not only Claude; Claude delegating cheap work to `free` with a model; "Hand off to…" any capable brain; "Try a bigger model" button
+- [x] Agents talking to agents: `Brain.capabilities` listed by `delegate`; `delegate` from any brain (`#!ask`, depth 2); Claude delegating cheap work to `free` with a model; "Hand off to…" any capable brain; "Try a bigger model" button
 - [x] Web-brain compact (ask the site for a summary, open a new conversation seeded with it)
 - [x] Harness kit: coding-agent CLIs as brains — Antigravity (`agy`), OpenCode ([harness.md](harness.md))
 - [x] Harnesses as free members for work on this computer, with a hand-back button
-- [ ] An ACP driver for harnesses
+- [x] An ACP driver for harnesses (streamed progress, Allow/Deny cards, session/load)
 - [x] Media and site groundwork: a `media` bucket, out-of-quota as a cooldown until reset (web brains and harnesses), account hygiene — see brains-plan stage 2b
-- [ ] More members, ranked in brains-plan: Gemini web, Hugging Face (Inference Providers API; Spaces as tool members), ChatGPT, Meta AI / Muse Spark, Perplexity, Claude.ai, DeepSeek, Grok (spare account; its policy forbids bots today), then the rest
+- [ ] More members, ranked in brains-plan: ~~Gemini web~~ (done; Deep Research, music/video, Task mode left), Hugging Face (Inference Providers API; Spaces as tool members), ChatGPT, Meta AI / Muse Spark, Perplexity, Claude.ai, DeepSeek, Grok (spare account; its policy forbids bots today), then the rest
 - [ ] Compare against other free-LLM lists and router projects (brains-plan stage 7)
-- [ ] Multi-profile web brains — several logged-in profiles per site, each with its own sticky proxy, as separate capacity units
+- [x] Multi-profile web brains — several logged-in profiles per site (`login --profile N`), quota moves work to the next. Not done: a sticky proxy per profile
 - [ ] Always-on / ambient mode — opt-in per channel: debounce bursts, reply / react / ignore gate (rules first), per-channel reply caps
-- [ ] Classifier from evidence: a labelled set of real messages (`apibrain eval`); a Jev-style classifier (Simple Jev endpoint — keyless public demo or the same server run locally) scoring labels from token probabilities, the zero-shot LLM only below its threshold; embeddings as the fully local alternative
+- [x] Classifier from evidence: labelled set + `apibrain eval`; pipeline rules → local embeddings → zero-shot (97%, 37% fewer calls). Jev-style classifier dropped (see brains-plan stage 5). Left: accuracy on real chats
 - [x] `webbrain sites` / `setup` (login state per site); Waymond reports a signed-out profile instead of "layout changed"
-- [ ] Reinvestigate model probing (transient failures re-probed every restart; lazy probing; fold into the ranking benchmark) — see brains-plan stage 6
+- [x] Reinvestigate model probing: transient failures saved as `pending` (6h), wider non-chat filter. Left: lazy probing, ranking benchmark — see brains-plan stage 6
 - [x] Default brain for unset channels and DMs (`/config defaultBrain`)
-- [ ] Persistent cooldowns; opt-in fallback to Claude when every free provider is limited
+- [ ] Local tools for free's API models (one shared tool loop with web brains); git helpers that know the repo
+- [ ] Ranking from evidence: probe benchmark (`doctor --rank`), implicit signals, bandit ordering — once the turn log has a few weeks of routes
+- [ ] Persistent cooldowns (key benches and quota resets already persist); opt-in fallback to Claude when every free provider is limited
 - [ ] Non-LLM freemium — image generation, TTS/STT, search, embeddings behind the same router pattern
 
 ## Phase 16: Extended Autonomy
