@@ -23,7 +23,8 @@
     "install:launchd": "packages/core/scripts/install-launchd.sh",
     "webbrain": "bun packages/webbrain/cli.ts",
     "activity:dev": "bun plugins/activity/server/dev.ts",
-    "apibrain": "bun packages/apibrain/cli.ts"
+    "apibrain": "bun packages/apibrain/cli.ts",
+    "context": "bun packages/core/scripts/context.ts"
   },
   "lint-staged": {
     "*.ts": "eslint --fix"

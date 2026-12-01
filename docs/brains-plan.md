@@ -87,12 +87,15 @@ Brains are billed differently, so the same 500 tokens cost different things:
    - [x] Daemon chat home out of `~/.claude/` (`~/.local/share/choomfie/home`), which stops `~/.claude/CLAUDE.md` loading. Chats already in the old home keep it (a resume needs its cwd).
    - Kept: the skill and subagent listings (~2.8k tokens, cached). The SDK's `skills` option could hide them, but pdf/docx/xlsx are things a Discord bot can use.
    - Moved to step 2: core memories out of the 2,048-character MCP instructions. The store is empty, so nothing is lost meanwhile, and step 4 replaces where they go anyway.
-2. **The store and retriever:** schema (`kind`, scope, sensitivity, hits), `retrieve(message, brain, budget)`, `apibrain eval`-style scoring on a labelled set of message → expected items.
+2. **The store and retriever** (Dec 1): `lib/context-store.ts` on `archival_memory` (+ `kind`, `scope`, `sensitivity`, `source`, `hits`), vectors in `context_embeddings` (nomic-embed-text with its `search_query:` / `search_document:` prefixes, ~11 ms a lookup). `bun run context import|list|search|eval`.
+   - [x] Claude Code's auto-memory imported one way (decided Dec 1): every `~/.claude/projects/*/memory` file except `reference` ones, split into ~700-character chunks led by the memory's description, all `private`. Re-running replaces what changed and drops deleted files; the files themselves are untouched. First import: 208 items from 59 files in 11 projects.
+   - [x] Eval set in the data dir (`context-eval.json`, not the repo: it's about the owner's projects), 40 messages, 7 of them small talk. Floor 0.65: 91% of messages get a right item (85% as the first), 88% precision, silent on all small talk, ~760 characters. The set was written with the memories in view, so real chats will score lower.
+   - Weak spot: general preferences ("simple designs", "filament cost") lose to a specific project's notes for a generic print request. Candidates: always include short `feedback` memories whose topic matches, or a second pass per kind. Decide when step 4 shows it on real messages.
+   - Auto-extracted memories default to `private` (decided Dec 1); what the owner saves on purpose is `normal`.
 3. **Writers:** `Remember:` lines, extraction at summary time, decay.
 4. **Wire it in:** API brains first (cheapest to measure), then web brains on conversation open, then Claude's per-turn block.
 5. **Library migration:** Waymond's `core/` and `checklists/` as know-how items, `lessons/` as lessons; mode frames shrink to what's left. Kept only if the benchmark doesn't drop (the brain library's rule).
 
-Open question: Claude Code's auto-memory in the daemon home (and the owner's memory in their own Claude Code projects) stays separate, or is mirrored into the store so every brain sees it.
 
 ## Decisions
 

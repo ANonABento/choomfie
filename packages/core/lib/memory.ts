@@ -9,6 +9,7 @@
  * Uses Bun's built-in SQLite (bun:sqlite).
  */
 
+import { ContextStore, type Embedder } from "./context-store.ts";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { ChatStore } from "./chats/store.ts";
@@ -41,6 +42,8 @@ export interface EmbeddingProvider {
 
 export interface MemoryStoreOptions {
   embeddingProvider?: EmbeddingProvider | null;
+  /** The context store's embedding model; null turns retrieval off. Default: local Ollama. */
+  contextEmbedder?: Embedder | null;
 }
 
 export interface Reminder {
@@ -193,6 +196,8 @@ export class MemoryStore {
   private embeddingProvider: EmbeddingProvider | null;
   /** Chats and their location bindings (same database, own tables). */
   readonly chats: ChatStore;
+  /** The context store every brain reads from (same table as archival memory, plus retrieval columns). */
+  readonly context: ContextStore;
 
   constructor(dbPath: string, options: MemoryStoreOptions = {}) {
     this.db = new Database(dbPath, { create: true });
@@ -207,6 +212,7 @@ export class MemoryStore {
     this.db.exec("PRAGMA foreign_keys = ON");
     this.init();
     this.chats = new ChatStore(this.db);
+    this.context = new ContextStore(this.db, "contextEmbedder" in options ? options.contextEmbedder ?? null : undefined);
   }
 
   private init() {
