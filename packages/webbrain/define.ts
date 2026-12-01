@@ -105,10 +105,16 @@ export function answerText(result: Pick<TurnResult, "text" | "stopped" | "backgr
   return result.text || (result.files?.length ? "" : `(${label} finished without a text reply)`);
 }
 
-/** The message as the site sees it: the chat's mode frame (if any), then the framed message. */
-export function modePrompt(adapter: Pick<SiteAdapter, "modes">, mode: string | null, framed: string): { text: string; mode?: string } {
+/**
+ * The message as the site sees it: the chat's mode frame (if any), then the
+ * framed message. `brief`: this conversation already has the frame
+ * (`frameOnce`), so a one-line reminder stands in for it.
+ */
+export function modePrompt(adapter: Pick<SiteAdapter, "modes">, mode: string | null, framed: string, brief = false): { text: string; mode?: string } {
   const m = mode ? adapter.modes?.find((x) => x.id === mode) : undefined;
-  return m ? { text: `${m.frame.trim()}\n\n${framed}`, mode: m.id } : { text: framed };
+  if (!m) return { text: framed };
+  const head = brief ? `[${m.label} mode: the instructions at the start of this conversation still apply.]` : m.frame.trim();
+  return { text: `${head}\n\n${framed}`, mode: m.id };
 }
 
 /** Times one message carries on after the site cuts an answer short. */
@@ -186,6 +192,8 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
      * then leaves the old conversation bound, so nothing is lost.
      */
     const compacted = new Map<string, string>();
+    /** `frameOnce`: chat → the site conversation and mode whose frame it was last given (`ref|mode`). */
+    const framedIn = new Map<string, string>();
     /** Commands waiting for the owner's Approve button, by approval id. */
     const pendingRuns = new Map<string, { chatKey: string; cmds: string[] }>();
     const poolFor = (n: number): TabPool<Page> => {
@@ -397,11 +405,9 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
               ? `${TOOL_REMINDER}${canAsk ? " [Or ask another AI: a block starting #!ask <id>.]" : ""}`
               : `${toolGuide()}${canAsk ? `\n${askGuide(others)}` : ""}`;
             const withTools = tools && !toolResult ? `${guide}\n\n${framed}` : framed;
-            return modePrompt(
-              adapter,
-              toolResult ? null : (chat.mode ?? (onPipeline ? null : adapter.defaultMode) ?? null),
-              seed ? seededPrompt(seed, withTools) : withTools
-            );
+            const modeId = toolResult ? null : (chat.mode ?? (onPipeline ? null : adapter.defaultMode) ?? null);
+            const brief = !!adapter.frameOnce && !!turn.ref && !!modeId && framedIn.get(message.chatKey) === `${turn.ref}|${modeId}`;
+            return modePrompt(adapter, modeId, seed ? seededPrompt(seed, withTools) : withTools, brief);
           };
           const { mode } = build();
           const runTurn = (prompt: string, attach: string[]) =>
@@ -570,6 +576,7 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
           if (waiting) result = { ...result, approvals: [...(result.approvals ?? []), waiting] };
 
           if (result.ref) chats.setBackendRef(chat.id, joinRef(profile, result.ref));
+          if (adapter.frameOnce && mode && result.ref) framedIn.set(message.chatKey, `${result.ref}|${mode}`);
           startedOn.delete(message.chatKey);
           if (seed) {
             compacted.delete(message.chatKey);

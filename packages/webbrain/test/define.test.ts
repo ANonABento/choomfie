@@ -299,6 +299,37 @@ describe("modes", () => {
     }
   });
 
+  test("frameOnce: the frame opens a conversation, later messages get a reminder; a mode change or a new conversation frames again", async () => {
+    const seen: TurnInput[] = [];
+    let conv = "r1";
+    const twoModes = [...modes, { id: "plan", label: "Plan", description: "p", frame: "[plan mode]" }];
+    const { brain, chats, destroy } = await setup(
+      async (input, t) => (seen.push(input), { text: input.text === COMPACT_PROMPT ? "summary" : "ok", ref: t.ref ?? conv }),
+      { modes: twoModes, defaultMode: "code", frameOnce: true }
+    );
+    try {
+      await brain.send(msg("c1", "one"), {} as never);
+      await brain.send(msg("c1", "two"), {} as never);
+      chats.setMode(chats.bound("c1", "fakesite")!.id, "plan");
+      await brain.send(msg("c1", "three"), {} as never);
+      await brain.send(msg("c1", "four"), {} as never);
+      conv = "r2";
+      await brain.compact!("c1"); // the next message opens a new site conversation
+      await brain.send(msg("c1", "five"), {} as never);
+      const texts = seen.map((i) => i.text).filter((x) => x !== COMPACT_PROMPT);
+      expect(texts.slice(0, 4)).toEqual([
+        "[code mode — test it]\n\none",
+        "[Code mode: the instructions at the start of this conversation still apply.]\n\ntwo",
+        "[plan mode]\n\nthree",
+        "[Plan mode: the instructions at the start of this conversation still apply.]\n\nfour",
+      ]);
+      expect(texts[4]).toStartWith("[plan mode]\n\n");
+      expect(texts[4]).toEndWith("five");
+    } finally {
+      await destroy();
+    }
+  });
+
   test("a thread on a pipeline gets no default frame, but an explicit mode still applies", async () => {
     const seen: TurnInput[] = [];
     const { brain, chats, destroy } = await setup(

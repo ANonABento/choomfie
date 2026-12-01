@@ -260,6 +260,7 @@ export const waymondAdapter: SiteAdapter = {
   chatUrl,
   modes: WAYMOND_MODES,
   defaultMode: AUTO_MODE,
+  frameOnce: true,
   taskContext: planContext,
   continueAfter: continueAfterToolCap,
 

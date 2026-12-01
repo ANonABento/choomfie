@@ -82,10 +82,11 @@ Brains are billed differently, so the same 500 tokens cost different things:
 
 ### Steps, smallest first
 
-1. **Free wins:**
-   - Waymond's frame once per conversation (and on a mode change), a reminder line after. Gate: the code/cad benchmark, frame-once vs every-message. Waymond keeps no instructions between messages, so this may lose quality; the benchmark decides.
-   - Daemon chat home out of `~/.claude/` (stops `~/.claude/CLAUDE.md` loading), and the subagent and skill listings off for daemon sessions if the SDK allows it.
-   - Core memories out of the 2,048-character MCP instructions.
+1. **Free wins** (Dec 1):
+   - [x] Waymond's frame once per conversation (and on a mode change, a new conversation, or after a restart), a one-line reminder after: `frameOnce` in the web-brain kit, on for Waymond. The cad eval is single-turn, so it can't see this; the check is live: a code task, then a follow-up in the same thread, and the follow-up still runs `swe.sh check` and answers in the patch format. If it drifts, turn `frameOnce` off for Waymond.
+   - [x] Daemon chat home out of `~/.claude/` (`~/.local/share/choomfie/home`), which stops `~/.claude/CLAUDE.md` loading. Chats already in the old home keep it (a resume needs its cwd).
+   - Kept: the skill and subagent listings (~2.8k tokens, cached). The SDK's `skills` option could hide them, but pdf/docx/xlsx are things a Discord bot can use.
+   - Moved to step 2: core memories out of the 2,048-character MCP instructions. The store is empty, so nothing is lost meanwhile, and step 4 replaces where they go anyway.
 2. **The store and retriever:** schema (`kind`, scope, sensitivity, hits), `retrieve(message, brain, budget)`, `apibrain eval`-style scoring on a labelled set of message → expected items.
 3. **Writers:** `Remember:` lines, extraction at summary time, decay.
 4. **Wire it in:** API brains first (cheapest to measure), then web brains on conversation open, then Claude's per-turn block.
