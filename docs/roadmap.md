@@ -156,6 +156,8 @@
 - [ ] Todo lists — lightweight task tracking with Discord buttons
 - [ ] Custom auto-reactions — react to specific keywords/users
 - [ ] Quote database — save and recall funny quotes
+- [x] Brain files over Discord's 10 MB shrunk with ffmpeg (`fitForDiscord`): song → audio, video → re-encoded, picture → JPEG
+- [x] Files that still don't fit: served from this Mac behind the Tailscale Funnel (`remoteMcp.publicUrl`, `/f/<token>/<name>`, 7-day expiry) and linked in the reply
 
 ## Phase 12: Extended GitHub
 
@@ -214,6 +216,7 @@
 - [ ] Per-brain tool restrictions (background brain can't reply, tutor brain can't browse, etc.)
 
 ### 15e: Brain-to-Brain Communication (~3hr)
+> Superseded for the brains plan: agents talking to agents is stage 4 of [brains-plan.md](brains-plan.md) (`delegate` between any brains, capabilities, hand-off).
 - [ ] Event bus in daemon — brains publish events, other brains subscribe
 - [ ] Cross-brain context sharing (tutor brain: "user learned 50 kanji" → main brain: "congrats!")
 - [ ] Shared memory layer — all brains read/write same SQLite DB (already WAL-compatible)
@@ -223,6 +226,35 @@
 - [ ] Each brain claims a task from the kanban, works on it, reports progress
 - [ ] Daemon monitors and load-balances across brains
 - [ ] Discord progress reporting from each brain
+
+## Phase 15.5: Free Brain (Core done)
+
+> `/brain free` — free API tiers + web brains behind one router. See [free-brain.md](free-brain.md); routing, context and delegation plan in [brains-plan.md](brains-plan.md).
+
+- [x] `@choomfie/apibrain` kit — OpenAI-compatible client, typed failures, multi-key pools, cooldowns, local + header quota, `/models` catalog, transcripts, compaction, router, classifier
+- [x] `free` plugin — OpenRouter, Groq, Gemini, NVIDIA NIM, SambaNova, Cloudflare, Ollama; one `/brain <provider>` each
+- [x] Smart routing — buckets, zero-shot classifier with keyword fallback; API models float per message, web members lock (first message, mode, or "Hand this to …"), failures offer Retry / Answer with another model
+- [x] `/brain` status, `bun run apibrain doctor free`
+- [x] `/model` per chat for any brain (`Brain.models()`), `/compact` for any brain (`Brain.compact()`), context carried across `/brain` switches (`carry`)
+- [x] `ask_brain` renamed `delegate`
+- [x] Agents talking to agents: `Brain.capabilities` listed by `delegate`; `delegate` from any brain (`#!ask`, depth 2); Claude delegating cheap work to `free` with a model; "Hand off to…" any capable brain; "Try a bigger model" button
+- [x] Web-brain compact (ask the site for a summary, open a new conversation seeded with it)
+- [x] Harness kit: coding-agent CLIs as brains — Antigravity (`agy`), OpenCode ([harness.md](harness.md))
+- [x] Harnesses as free members for work on this computer, with a hand-back button
+- [x] An ACP driver for harnesses (streamed progress, Allow/Deny cards, session/load)
+- [x] Media and site groundwork: a `media` bucket, out-of-quota as a cooldown until reset (web brains and harnesses), account hygiene — see brains-plan stage 2b
+- [ ] More members, ranked in brains-plan: ~~Gemini web~~ (done; Deep Research, music/video, Task mode left), Hugging Face (Inference Providers API; Spaces as tool members), ChatGPT, Meta AI / Muse Spark, Perplexity, Claude.ai, DeepSeek, Grok (spare account; its policy forbids bots today), then the rest
+- [ ] Compare against other free-LLM lists and router projects (brains-plan stage 7)
+- [x] Multi-profile web brains — several logged-in profiles per site (`login --profile N`), quota moves work to the next. Not done: a sticky proxy per profile
+- [ ] Always-on / ambient mode — opt-in per channel: debounce bursts, reply / react / ignore gate (rules first), per-channel reply caps
+- [x] Classifier from evidence: labelled set + `apibrain eval`; pipeline rules → local embeddings → zero-shot (97%, 37% fewer calls). Jev-style classifier dropped (see brains-plan stage 5). Left: accuracy on real chats
+- [x] `webbrain sites` / `setup` (login state per site); Waymond reports a signed-out profile instead of "layout changed"
+- [x] Reinvestigate model probing: transient failures saved as `pending` (6h), wider non-chat filter. Left: lazy probing, ranking benchmark — see brains-plan stage 6
+- [x] Default brain for unset channels and DMs (`/config defaultBrain`)
+- [ ] Local tools for free's API models (one shared tool loop with web brains); git helpers that know the repo
+- [ ] Ranking from evidence: probe benchmark (`doctor --rank`), implicit signals, bandit ordering — once the turn log has a few weeks of routes
+- [ ] Persistent cooldowns (key benches and quota resets already persist); opt-in fallback to Claude when every free provider is limited
+- [ ] Non-LLM freemium — image generation, TTS/STT, search, embeddings behind the same router pattern
 
 ## Phase 16: Extended Autonomy
 

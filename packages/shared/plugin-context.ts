@@ -47,6 +47,8 @@ export interface PluginConfig {
   getEnabledPlugins(): string[];
   getVoiceConfig(): { stt: string; tts: string; ttsSpeed?: number };
   getSocialsConfig(): SocialsConfig | undefined;
+  /** The persona Choomfie speaks as (non-Claude brains that take a system prompt use it). */
+  getActivePersona?(): { name: string; personality: string };
 }
 
 export interface PluginContext {
@@ -62,4 +64,6 @@ export interface PluginContext {
   ownerUserId?: string | null;
   /** Chat bindings (location → conversation). Only inside Choomfie. */
   chats?: ChatsApi;
+  /** The owner's core memories as prompt text (what Claude gets in its instructions); "" when none. Only inside Choomfie. */
+  memoryContext?(): string;
 }

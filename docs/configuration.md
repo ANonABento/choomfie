@@ -50,11 +50,15 @@ Editing `config.json` by hand still works. `ConfigManager`'s setters are what `/
 
 `autoSummarize` exists in `Config` and is read by nothing. It is deliberately absent from `/config` — a switch that does nothing is worse than no switch.
 
-## Brains (`brainChannels`, `brainAccess`)
+## Brains (`brainChannels`, `defaultBrain`, `brainAccess`)
 
-`brainChannels` maps a channel or thread id to the brain that answers there, written by `/brain set` (absent = `claude`). Threads inherit their parent's entry unless set directly; each thread is its own backend conversation. `brainAccess` (`/config`, default `owner`) decides who a non-Claude brain answers: `owner`, or everyone on the allowlist. Anyone it turns away is answered by Claude as usual. Neither key is ever an access list: whether someone may talk to Choomfie at all is still access.json, checked first.
+`brainChannels` maps a channel or thread id to the brain that answers there, written by `/brain <name>`. Threads inherit their parent's entry unless set directly; anything with no entry gets `defaultBrain` (`/config`, default `claude`): set it to `free` and every new channel, thread and DM starts on the free brain. A default that isn't loaded (its plugin off) falls back to Claude. `/brain claude` under a non-Claude default stores an explicit `claude` entry; picking what a channel would inherit anyway clears its entry. each thread is its own backend conversation. `brainAccess` (`/config`, default `owner`) decides who a non-Claude brain answers: `owner`, or everyone on the allowlist. Anyone it turns away is answered by Claude as usual. `/config` also has `free.providersOff` and `free.footer` for the free brain (see [free-brain.md](free-brain.md)). Neither key is ever an access list: whether someone may talk to Choomfie at all is still access.json, checked first.
 
 A brain channel only answers messages addressed to it (DM, @mention, reply). Ambient conversation-mode messages are dropped there, because a web-UI driver can't decide to stay quiet the way Claude does.
+
+## Free brain (`free`)
+
+How `/brain free` routes across free API tiers and web brains: `strategy`, `priority`, optional per-bucket pins (otherwise buckets route by need from the providers' live model lists), the classifier (`classifier.targets` pin, `suggestAt`, the local `embeddings` stage), per-provider `models` pins/`limits`/`baseURL`/`enabled`, `footer` and `contextTokens`. All optional; invalid values fall back to the defaults with a warning. API keys never go in config.json — they're `<PROVIDER>_API_KEY` (and `_2`, `_3`… to pool more keys) in the data dir's `.env`. Full reference: [free-brain.md](free-brain.md).
 
 ## Pipelines (`pipelines`)
 
@@ -94,4 +98,5 @@ Lets a cloud agent — built for Ambition's Waymond, which only accepts remote M
 - **Loopback only.** A non-loopback `host` is refused; expose it with a tunnel, e.g. `tailscale funnel 4142`, and give the agent `https://<machine>.<tailnet>.ts.net/mcp`.
 - **Bearer token** in `<dataDir>/remote-mcp-token` (mode 0600), generated on first start. In Waymond: Integrations → MCP servers → "The server uses a token instead of a sign-in page".
 - **The allowlist is the boundary.** Remote calls run with owner authority — an IPC tool call carries no Discord role — so the default is read-only. Tools not listed are neither listed nor callable. Adding `reply`, `save_memory` etc. gives the remote agent that power with no further check on Choomfie's side.
+- **Links for files too big for Discord** (`"publicUrl": "https://<machine>.<tailnet>.ts.net"`, off when unset). A brain's reply file over 10 MB is first shrunk with ffmpeg (`fitForDiscord`); one that still doesn't fit is saved to `<dataDir>/shared-files/<token>/` and the reply carries `<publicUrl>/f/<token>/<name>`. That route needs no bearer — the 24-byte random token in the link is the key, so the link is as private as the Discord channel it's posted in. Shares expire after 7 days (swept hourly) and only work while this Mac and the tunnel are up. Read by the worker at start: `/restart` after setting it.
 - Stateless: one `Server` + transport per POST, JSON responses, no SSE. Supervisor code, so changes need a full session restart; a bind failure (e.g. port held during a daemon session handoff) is logged and stdio carries on.

@@ -11,6 +11,7 @@
  */
 
 import type { PluginContext } from "./plugin-context.ts";
+import { AUTOCOMPLETE_LIMIT } from "./interactions.ts";
 
 export const CLAUDE_BRAIN = "claude";
 
@@ -77,6 +78,13 @@ export interface BrainReply {
   taskContext?: string;
   /** Run `tasks[0]` now, in this same chat, switched to its mode — instead of posting buttons. */
   runNow?: boolean;
+  /**
+   * What the chat's history should keep beyond the text: the work done
+   * ("[changed: app.ts, test.ts · ran: npm test]"). Not posted; free adds it
+   * to its transcript, so the model that picks the chat up after a hand-back
+   * knows what changed, not only what was said.
+   */
+  record?: string;
 }
 
 /** One step of a plan, for the mode that should do it. */
@@ -180,6 +188,14 @@ export interface BrainMode {
   readsRepo?: boolean;
 }
 
+/** A model a brain can run a chat on (`/model`). */
+export interface BrainModel {
+  /** What `/model` stores on the chat, e.g. `openai/gpt-oss-120b`, or `groq:openai/gpt-oss-120b` in free. */
+  id: string;
+  /** One line for autocomplete. */
+  description?: string;
+}
+
 export interface Brain {
   /** Stable id used in config and `/brain <name>`. Lowercase, no spaces. */
   id: string;
@@ -196,6 +212,86 @@ export interface Brain {
   stop?(chatKey: string): Promise<boolean>;
   /** Approve or decline a pending approval. Returns a short status for the card. */
   resolveApproval?(chatKey: string, approvalId: string, approve: boolean): Promise<string>;
+  /** A few lines on how it stands (providers, quota, cooldowns), shown by `/brain`. */
+  status?(): Promise<string[]>;
+  /**
+   * Models a chat can be put on (`/model`), best first. In memory and
+   * synchronous: autocomplete calls it. The pick is the chat's `model`;
+   * null means the brain chooses. Absent: the brain has no choice to offer.
+   */
+  models?(): BrainModel[];
+  /** Summarize this chat's context now (`/compact`). Returns a short status line. */
+  compact?(chatKey: string): Promise<string>;
+  /**
+   * What this brain can do, so other brains (and Claude's `delegate`) pick the
+   * right one, and free offers it for that kind of work. Absent: chat only.
+   */
+  capabilities?: Capability[];
+  /** Summarize any text cheaply (free: its fast models). Used for handoffs. */
+  summarize?(text: string): Promise<string>;
+}
+
+/**
+ * What a brain can do beyond chat:
+ * - `agentic`: does multi-step work with its own tools in the cloud (repos, sites, builds);
+ * - `local`: works on this computer (files, commands);
+ * - `web-search`: answers from the live web;
+ * - `image-gen` / `music-gen` / `video-gen`: makes that kind of file;
+ * - `vision`: reads images; `long-context`: takes very long input.
+ */
+export type Capability = "agentic" | "local" | "web-search" | "image-gen" | "music-gen" | "video-gen" | "vision" | "long-context";
+
+/** Who can do what, one line per loaded brain (Claude left out): for tool descriptions and errors. */
+export function brainDirectory(except: string[] = []): string {
+  return [...brains.values()]
+    .filter((b) => !except.includes(b.id))
+    .map((b) => `${b.id} (${b.label}): ${b.capabilities?.length ? b.capabilities.join(", ") : "chat"}`)
+    .join("; ");
+}
+
+/** Loaded brains that can do this. */
+export function brainsWith(cap: Capability): Brain[] {
+  return [...brains.values()].filter((b) => b.capabilities?.includes(cap));
+}
+
+/**
+ * One brain asking another mid-task (core's `delegate`, installed at
+ * startup), so packages outside core (the web-brain kit) can ask without
+ * importing it. `depth` is how many asks deep this already is: a brain
+ * answering a delegated task can't delegate again past the limit.
+ */
+export interface AskRequest {
+  to: string;
+  task: string;
+  /** A conversation key of its own (not the asker's chat, which is busy with this turn). */
+  conversation: string;
+  from: string;
+  depth: number;
+  files?: string[];
+}
+export interface AskResult {
+  label: string;
+  text: string;
+  /** Saved files, as paths. */
+  files: string[];
+}
+type Asker = (req: AskRequest) => Promise<AskResult>;
+let asker: Asker | null = null;
+export function setBrainAsker(fn: Asker | null): void {
+  asker = fn;
+}
+export async function askBrain(req: AskRequest): Promise<AskResult> {
+  if (!asker) throw new Error("asking another brain isn't available here");
+  return asker(req);
+}
+/** Delegation depth on a message: 0 for the owner's own. */
+export const DELEGATION_DEPTH = "delegation_depth";
+export const MAX_DELEGATION_DEPTH = 2;
+
+/** Brains only ever see one account, so say who's talking when it isn't the owner. */
+export function framePrompt(content: string, meta: Record<string, string>): string {
+  const from = meta.role === "owner" ? "" : `[Discord message from ${meta.user ?? "someone"}]\n`;
+  return `${from}${content}`;
 }
 
 /**
@@ -211,7 +307,7 @@ export function setBrainPoster(fn: BrainPoster): void {
 }
 
 /**
- * Someone waiting for a conversation's late result (askBrain after a reply
+ * Someone waiting for a conversation's  late result (delegate after a reply
  * that went to the background). It takes the result instead of the chat.
  */
 const lateWaiters = new Map<string, (reply: BrainReply) => void>();
@@ -259,4 +355,28 @@ export function getBrain(id: string): Brain | undefined {
 /** Registered brain ids, plus the built-in "claude" first. */
 export function listBrainIds(): string[] {
   return [CLAUDE_BRAIN, ...brains.keys()];
+}
+
+/** `claude` or a loaded brain: what `/brain <name>` and `defaultBrain` accept. */
+export function isBrainId(id: string): boolean {
+  return id === CLAUDE_BRAIN || brains.has(id);
+}
+
+/** The refusal for a brain name that isn't loaded, listing what is. */
+export function unknownBrainText(id: string): string {
+  return `No brain called \`${id}\` is loaded. Loaded: ${listBrainIds().map((b) => `\`${b}\``).join(", ")}.`;
+}
+
+/** A brain's display name: "Claude", its label, or the bare id when it isn't loaded. */
+export function brainLabel(id: string): string {
+  return id === CLAUDE_BRAIN ? "Claude" : (brains.get(id)?.label ?? id);
+}
+
+/** Autocomplete choices for a brain name (`/brain`, `/config defaultBrain`): loaded brains matching what's typed. In memory. */
+export function brainChoices(typed: string): { name: string; value: string }[] {
+  const q = typed.trim().toLowerCase();
+  return listBrainIds()
+    .filter((id) => id.includes(q) || brainLabel(id).toLowerCase().includes(q))
+    .slice(0, AUTOCOMPLETE_LIMIT)
+    .map((id) => ({ name: `${brainLabel(id)} (${id})`.slice(0, 100), value: id }));
 }

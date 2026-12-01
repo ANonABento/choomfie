@@ -10,7 +10,7 @@
 
 import type { EngineName } from "./engine/launch.ts";
 import type { Locator, Page } from "patchright";
-import type { BrainApproval, BrainFile, BrainMode } from "@choomfie/shared";
+import type { BrainApproval, BrainFile, BrainMode, Capability } from "@choomfie/shared";
 
 export type { Locator, Page };
 
@@ -51,6 +51,12 @@ export interface TurnContext {
   human: Human;
   /** Give up after this long. Real tasks can run for minutes. */
   timeoutMs: number;
+  /**
+   * A line in the site's turn log (`<data>/webbrain/<id>/turns.jsonl`, `bun
+   * run webbrain log <id>`): what the adapter waited on or skipped, so a stuck
+   * or empty turn can be explained afterwards. Not shown in Discord.
+   */
+  log?(event: string, detail?: Record<string, unknown>): void;
 }
 
 export interface Human {
@@ -80,6 +86,12 @@ export interface TurnResult {
   lastMessageId?: string;
   /** Messages this answer already delivered, so a late-result watch never re-posts them. */
   messageIds?: string[];
+  /**
+   * The answer's code blocks with their language, read from the page. Text
+   * read with `innerText` loses its ``` fences, so a site with `localTools`
+   * returns these for the kit to find ```run blocks in.
+   */
+  codeBlocks?: { lang?: string; code: string }[];
 }
 
 export interface LateResult {
@@ -91,6 +103,16 @@ export interface LateResult {
   ids: string[];
   /** These results started more background work: keep watching. */
   more: boolean;
+}
+
+/** What a site's terms of use say about automation, as last checked. */
+export interface SiteTerms {
+  /** `forbidden`: the terms ban bots or automated access (run on a spare account, if at all). */
+  automation: "forbidden" | "unclear" | "allowed";
+  /** When the terms were last read (YYYY-MM-DD). */
+  checked: string;
+  /** The clause or a link, one line. */
+  note?: string;
 }
 
 export interface SiteAdapter {
@@ -108,7 +130,28 @@ export interface SiteAdapter {
   engine?: EngineName;
   /** Link to a conversation, for messages that point the owner at the site. */
   chatUrl(ref?: string): string;
+  /**
+   * Is this profile signed in? For `webbrain sites`. Default: open `chatUrl()`
+   * and see whether the site keeps us there or sends us to sign in. Only for a
+   * site that shows a logged-out page at the chat URL instead of redirecting.
+   */
+  loggedIn?(page: Page): Promise<boolean>;
+  /** What the site's terms say about driving it with a bot; `webbrain sites` shows it. */
+  terms?: SiteTerms;
+  /** What it can do beyond chat (`image-gen`, `web-search`, …): free routes and offers by it, `delegate` lists it. */
+  capabilities?: Capability[];
+  /**
+   * The site's model may run commands on this Mac (```run blocks, owner
+   * only; see local-tools.ts). Off for a site with tools of its own (Waymond).
+   */
+  localTools?: boolean;
 
+  /**
+   * One message and its answer. Throw `LoginRequiredError` when the site
+   * wants a login, and `QuotaReachedError` (from `@choomfie/shared`, with
+   * `parseResetAt` on the site's words) when it says the daily or weekly
+   * allowance is spent: free then benches this brain until the reset.
+   */
   turn(page: Page, input: TurnInput, ctx: TurnContext): Promise<TurnResult>;
   /**
    * The answer stopped short (a per-turn tool-call cap, or a work mode's

@@ -8,7 +8,10 @@
 // Types + helpers
 export type { Plugin, ToolDef, ToolResult } from "./types.ts";
 export { text, err } from "./types.ts";
-export { errorMessage } from "./errors.ts";
+export { errorMessage, parseResetAt, QuotaReachedError, isQuotaReached, mediaKindOf, type MediaKind } from "./errors.ts";
+export { JsonlLog, readJsonl, nowIso } from "./jsonl-log.ts";
+export { fitForDiscord, fitFile, findFfmpeg, parseDuration, videoBitrates, FIT_TARGET_BYTES } from "./media-fit.ts";
+export { shareFile, sharedFilePath, sweepSharedFiles, safeName, SHARE_TTL_MS } from "./shared-files.ts";
 
 // Plugin context
 export type { PluginContext, PluginConfig, McpTransport, NotificationMessage, SocialsConfig, SocialsPlatformConfig, ChoomfieConfig } from "./plugin-context.ts";
@@ -133,15 +136,30 @@ export {
   unregisterBrain,
   getBrain,
   listBrainIds,
+  isBrainId,
+  brainLabel,
+  brainChoices,
+  unknownBrainText,
   setBrainPoster,
   pushBrainReply,
   awaitLateReply,
+  framePrompt,
+  brainDirectory,
+  brainsWith,
+  setBrainAsker,
+  askBrain,
+  DELEGATION_DEPTH,
+  MAX_DELEGATION_DEPTH,
+  type Capability,
+  type AskRequest,
+  type AskResult,
   type Brain,
   type BrainMessage,
   type BrainReply,
   type BrainFile,
   type BrainApproval,
   type BrainMode,
+  type BrainModel,
   type BrainTask,
   parseTaskList,
   taskRepo,
@@ -152,3 +170,4 @@ export {
 
 // Chats (location → conversation bindings)
 export { CHAT_TITLE_MAX, UNTITLED_CHAT, titleFrom, type ChatRecord, type ChatsApi } from "./chat.ts";
+export { statusLine, quiet, type StatusLine } from "./status-line.ts";

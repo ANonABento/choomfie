@@ -34,3 +34,7 @@ inbox/
 # Built on demand by plugins/waymond/library/tools/build_zip.py
 plugins/waymond/library.zip
 .pytest_cache/
+
+# Local research output (not shipped)
+reports/
+research_notes/

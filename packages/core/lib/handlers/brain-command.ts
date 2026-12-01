@@ -1,9 +1,9 @@
 /**
- * `/brain [name]` and `/stop` — who answers in this channel, and interrupting it.
+ * `/brain <name>` and `/stop` — who answers in this channel, and interrupting it.
  *
- *   /brain           show what answers here, for whom, and what's loaded
+ *   /brain status    show what answers here, for whom, and what's loaded
  *   /brain <name>    this channel/thread now answers with <name>; `claude` clears it
- *   /brain threads:  whether an @mention in this server channel opens a thread
+ *   /brain … threads:  whether an @mention in this server channel opens a thread
  *   /stop            interrupt the reply in progress here, whoever is answering
  *
  * Starting over is `/clear`, which also follows the channel's brain, and the
@@ -31,7 +31,7 @@ import {
   type ButtonInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { ANYWHERE, AUTOCOMPLETE_LIMIT, CLAUDE_BRAIN, getBrain, listBrainIds } from "@choomfie/shared";
+import { ANYWHERE, brainChoices, brainLabel, CLAUDE_BRAIN, getBrain, isBrainId, listBrainIds, unknownBrainText } from "@choomfie/shared";
 import { join } from "node:path";
 import { botIsAbsent, interactionChannel, rememberBrainRelay, settleAskRelays } from "../ask-relay.ts";
 import { registerButtonHandler, registerCommand } from "../register.ts";
@@ -54,6 +54,7 @@ import {
   taskPrompt,
   type Landing,
   type TaskBoard,
+  defaultBrainId,
   parentChannelId,
   resolveBrainId,
   takeChoices,
@@ -71,10 +72,34 @@ import { activeJobs } from "../pipelines/index.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { requireOwner } from "./shared.ts";
+import { carryContext } from "../handoff.ts";
+import { chatStateLines } from "../chats/here.ts";
+import { stopDelegations } from "../delegate.ts";
 
 function label(id: string): string {
-  return id === CLAUDE_BRAIN ? "Claude" : (getBrain(id)?.label ?? `${id} (not loaded)`);
+  return isBrainId(id) ? brainLabel(id) : `${id} (not loaded)`;
 }
+
+/** The brain's own status lines for `/brain`, or none. Bounded: the interaction has 3 seconds. */
+export async function brainStatus(id: string, timeoutMs = 1_500): Promise<string[]> {
+  const brain = getBrain(id);
+  if (!brain?.status) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const lines = await Promise.race([
+      brain.status(),
+      new Promise<string[]>((resolve) => (timer = setTimeout(() => resolve([]), timeoutMs))),
+    ]);
+    return lines.length ? ["", ...lines] : [];
+  } catch (e) {
+    return ["", `-# ${brain.label} status unavailable: ${e instanceof Error ? e.message : String(e)}`];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `/brain status` — not a brain, a question. */
+const STATUS_WORDS = ["status", "?", "show"];
 
 registerCommand("brain", {
   data: {
@@ -84,7 +109,9 @@ registerCommand("brain", {
       .addStringOption((o) =>
         o
           .setName("name")
-          .setDescription("claude, or a loaded brain — omit to see what answers here")
+          // Required, so Discord opens it straight away: `/brain free`, no `name:` to type.
+          .setDescription("claude, free, or another loaded brain — or status, to see what answers here")
+          .setRequired(true)
           .setAutocomplete(true)
       )
       .addBooleanOption((o) =>
@@ -92,27 +119,30 @@ registerCommand("brain", {
           .setName("threads")
           .setDescription("Server channels: open a thread for each @mention (default on)")
       )
+      .addBooleanOption((o) =>
+        o
+          .setName("carry")
+          .setDescription("Give the new brain the conversation so far (default on; /clear starts fresh)")
+      )
       .toJSON(),
     // Usable in group DMs (user install), so /choomfie there can be pointed at a brain.
     ...ANYWHERE,
   },
   // Lists only brains actually loaded right now — in-memory, well inside 3s.
   autocomplete: async (interaction) => {
-    const typed = interaction.options.getFocused().toLowerCase();
-    await interaction.respond(
-      listBrainIds()
-        .filter((id) => id.includes(typed))
-        .slice(0, AUTOCOMPLETE_LIMIT)
-        .map((id) => ({ name: `${label(id)} (${id})`.slice(0, 100), value: id }))
-    );
+    const typed = interaction.options.getFocused();
+    const status = STATUS_WORDS[0].startsWith(typed.trim().toLowerCase()) ? [{ name: "status — what answers here", value: STATUS_WORDS[0] }] : [];
+    await interaction.respond([...status, ...brainChoices(typed)].slice(0, 25));
   },
   handler: async (interaction, ctx) => {
     if (await requireOwner(interaction, ctx)) return;
     const channelId = interaction.channelId;
     const parentId = parentChannelId(interaction.channel);
-    const current = resolveBrainId(channelId, parentId, (id) => ctx.config.getChannelBrain(id));
+    const current = resolveBrainId(channelId, parentId, (id) => ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain());
     const reply = (content: string) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    const wantedRaw = interaction.options.getString("name");
+    const named = interaction.options.getString("name")?.trim();
+    // `status` (or `?`) asks what answers here; so did leaving the name out, before it was required.
+    const wantedRaw = named && !STATUS_WORDS.includes(named.toLowerCase()) ? named : null;
     const threads = interaction.options.getBoolean("threads");
 
     if (threads !== null) {
@@ -137,12 +167,12 @@ registerCommand("brain", {
         ? "set on this channel"
         : parentId && ctx.config.getChannelBrain(parentId)
           ? "inherited from the parent channel"
-          : "default";
+          : "the default, `/config setting:defaultBrain`";
       const threadNote =
         interaction.guildId && interaction.channel?.type === ChannelType.GuildText
           ? ctx.config.getAutoThread(channelId)
-            ? "@mentions here open a thread (`/brain threads:false` to answer inline)."
-            : "@mentions here are answered inline (`/brain threads:true` for threads)."
+            ? "@mentions here open a thread (`/brain status threads:false` to answer inline)."
+            : "@mentions here are answered inline (`/brain status threads:true` for threads)."
           : "";
       const lines = [
         `**${label(current)}** answers here (${source}).`,
@@ -152,21 +182,30 @@ registerCommand("brain", {
           : ctx.config.getBrainAccess() === "owner"
             ? `It answers you; others on your allowlist get Claude. To let them use ${label(current)} too: \`/config setting:brainAccess value:allowlist\``
             : `It answers everyone on your allowlist. To keep it to yourself: \`/config setting:brainAccess value:owner\``,
+        // This location's chat: what it's on, and above all whether another brain holds it.
+        ...(current === CLAUDE_BRAIN ? [] : ((chat) => (chat ? chatStateLines(ctx, current, chat) : []))(ctx.chats.bound(channelId, current))),
         `Loaded brains: ${listBrainIds().map((b) => `\`${b}\``).join(", ")} · \`/brain <name>\` to switch`,
       ].filter(Boolean);
-      await reply(lines.join("\n"));
+      // A brain's own report (providers, quota, cooldowns). In memory, so it's quick; never let it block the reply.
+      const status = await brainStatus(current);
+      await reply([...lines, ...status].join("\n").slice(0, 2000));
       return;
     }
 
     const wanted = wantedRaw.trim().toLowerCase();
-    if (wanted !== CLAUDE_BRAIN && !getBrain(wanted)) {
-      await reply(`No brain called \`${wanted}\` is loaded. Available: ${listBrainIds().map((b) => `\`${b}\``).join(", ")}.`);
+    if (!isBrainId(wanted)) {
+      await reply(unknownBrainText(wanted));
       return;
     }
-    // `claude` clears the override, so a thread falls back to its parent again.
-    ctx.config.setChannelBrain(channelId, wanted === CLAUDE_BRAIN ? undefined : wanted);
-    const now = resolveBrainId(channelId, parentId, (id) => ctx.config.getChannelBrain(id));
+    // Picking what it would inherit anyway (parent, then default) clears the override, so it keeps following that.
+    const inherited = parentId
+      ? resolveBrainId(parentId, null, (id) => ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain())
+      : defaultBrainId(ctx.config.getDefaultBrain());
+    ctx.config.setChannelBrain(channelId, wanted === inherited ? undefined : wanted);
+    const now = resolveBrainId(channelId, parentId, (id) => ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain());
     const name = label(now);
+    // Mid-conversation, the new brain gets what was said so far (read after replying: the interaction has 3s).
+    const carry = now !== current && interaction.options.getBoolean("carry") !== false;
     await interaction.reply(
       now === CLAUDE_BRAIN
         ? "This channel is answered by **Claude**."
@@ -176,6 +215,9 @@ registerCommand("brain", {
           : `**${name}** answers everyone on your allowlist in this channel. ` +
             "To keep it to yourself: `/config setting:brainAccess value:owner`"
     );
+    if (carry && (await carryContext(interaction.channel, channelId, label(current), name))) {
+      await interaction.followUp({ content: `-# ${name} gets the conversation so far with your next message. \`/clear\` to start fresh instead.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
   },
 });
 
@@ -192,15 +234,18 @@ registerCommand("stop", {
     if (await requireOwner(interaction, ctx)) return;
     const channelId = interaction.channelId;
     const current = resolveBrainId(channelId, parentChannelId(interaction.channel), (id) =>
-      ctx.config.getChannelBrain(id)
+      ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain()
     );
     if (current === CLAUDE_BRAIN) {
+      // Work Claude handed to another brain (the delegate tool) stops in either mode.
+      const handed = await stopDelegations(channelId);
+      const handedNote = handed.length ? `\n-# Also stopped the work it handed to ${handed.map((l) => `**${l}**`).join(", ")}.` : "";
       // Only the daemon owns a Claude session it can interrupt. In foreground
       // the session is a terminal Claude Code window, which nothing outside it
       // can press Esc in.
       if (!(await isDaemonMode(ctx.DATA_DIR))) {
         await interaction.reply({
-          content: "Claude can only be interrupted from Discord in daemon mode (`choomfie --daemon`). In the terminal, press Esc.",
+          content: "Claude can only be interrupted from Discord in daemon mode (`choomfie --daemon`). In the terminal, press Esc." + handedNote,
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -209,10 +254,10 @@ registerCommand("stop", {
       await requestDaemonControl(ctx.DATA_DIR, "stop", { requestedBy: interaction.user.id, location: channelId });
       onReplySent(channelId); // the interrupted turn won't reply, so stop typing now
       await settleAskRelays(channelId, "⏹️ Stopped.");
-      await interaction.reply({ content: "Stopping **Claude**…", flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: "Stopping **Claude**…" + handedNote, flags: MessageFlags.Ephemeral });
       const idle = await waitForClaudeIdle(ctx.DATA_DIR, channelId, asked);
       await interaction
-        .editReply(idle ? "⏹️ **Claude** stopped." : "Asked **Claude** to stop — it hasn't confirmed yet; `/status` shows whether it's still busy.")
+        .editReply((idle ? "⏹️ **Claude** stopped." : "Asked **Claude** to stop — it hasn't confirmed yet; `/status` shows whether it's still busy.") + handedNote)
         .catch(() => {});
       return;
     }
@@ -638,10 +683,14 @@ async function handleRestart(interaction: ButtonInteraction | ChatInputCommandIn
 }
 
 registerCommand("restart", {
-  data: new SlashCommandBuilder()
-    .setName("restart")
-    .setDescription("Restart Choomfie on the code on disk; says first what it would cut off (owner only)")
-    .toJSON(),
+  data: {
+    ...new SlashCommandBuilder()
+      .setName("restart")
+      .setDescription("Restart Choomfie on the code on disk; says first what it would cut off (owner only)")
+      .toJSON(),
+    // Every reply is ephemeral through the interaction, so it works where the bot isn't a member (a group DM).
+    ...ANYWHERE,
+  },
   handler: (interaction, ctx) => handleRestart(interaction, false, ctx),
 });
 

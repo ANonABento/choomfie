@@ -20,7 +20,7 @@
  *   nothing is worse than not having one.
  */
 
-import { AUTOCOMPLETE_LIMIT } from "@choomfie/shared";
+import { AUTOCOMPLETE_LIMIT, brainChoices, isBrainId, unknownBrainText } from "@choomfie/shared";
 import { DEFAULT_EFFORT, EFFORT_LEVELS, type ConfigManager } from "./config.ts";
 
 /** When a change takes effect. */
@@ -56,6 +56,8 @@ export type Setting = {
    * response for an autocomplete, so there is no room for a lookup.
    */
   suggestions: string[];
+  /** Live choices instead of `suggestions` (in memory only: the 3-second rule above still holds). */
+  suggest?: (typed: string) => { name: string; value: string }[];
   scope: SettingScope;
   /** Current value, formatted for display. */
   read(config: ConfigManager): string;
@@ -279,6 +281,23 @@ export const SETTINGS: Setting[] = [
     },
   },
   {
+    key: "defaultBrain",
+    description: "Who answers in channels, threads and DMs that /brain hasn't set (claude, free, waymond, …)",
+    example: "free or claude",
+    suggestions: [],
+    suggest: brainChoices,
+    scope: "immediately",
+    read: (config) => config.getDefaultBrain(),
+    write: (config, raw) => {
+      const value = isReset(raw) ? "claude" : raw.trim().toLowerCase();
+      if (!isBrainId(value)) {
+        return { ok: false, error: unknownBrainText(value) };
+      }
+      config.setDefaultBrain(value);
+      return { ok: true, value };
+    },
+  },
+  {
     key: "brainAccess",
     description: "Who a non-Claude brain (/brain) answers: owner, or everyone allowlisted",
     example: "owner or allowlist",
@@ -292,6 +311,36 @@ export const SETTINGS: Setting[] = [
       }
       config.setBrainAccess(value);
       return { ok: true, value };
+    },
+  },
+  {
+    key: "free.providersOff",
+    description: "Free-brain providers turned off, comma-separated (e.g. kilo,ovh: free models there may log prompts)",
+    example: "kilo,ovh or none",
+    suggestions: ["none", "kilo", "ovh", "kilo,ovh", "kilo,ovh,llm7"],
+    scope: "next worker restart",
+    read: (config) => config.getFreeProvidersOff().join(", ") || "none",
+    write: (config, raw) => {
+      const ids = isReset(raw) ? [] : [...new Set(raw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean))];
+      const bad = ids.filter((id) => !/^[a-z0-9][a-z0-9_-]{0,30}$/.test(id));
+      if (bad.length) return { ok: false, error: `Not a provider id: ${bad.join(", ")}. Run \`bun run apibrain keys\` for the list.` };
+      config.setFreeProvidersOff(ids);
+      return { ok: true, value: ids.join(", ") || "none" };
+    },
+  },
+  {
+    key: "free.footer",
+    description: "Show which provider and model answered, under each free-brain reply",
+    example: "on or off",
+    suggestions: ["on", "off"],
+    scope: "next worker restart",
+    read: (config) => (config.getFreeFooter() ? "on" : "off"),
+    write: (config, raw) => {
+      const v = isReset(raw) ? "off" : raw.trim().toLowerCase();
+      if (!["on", "off", "true", "false", "yes", "no"].includes(v)) return { ok: false, error: "Must be `on` or `off`." };
+      const on = ["on", "true", "yes"].includes(v);
+      config.setFreeFooter(on);
+      return { ok: true, value: on ? "on" : "off" };
     },
   },
   countSetting({

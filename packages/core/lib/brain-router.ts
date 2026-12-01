@@ -12,10 +12,16 @@
  */
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { loadRemoteMcpConfig } from "./remote-mcp.ts";
 import {
+  brainLabel,
   CLAUDE_BRAIN,
   errorMessage,
   fileBatches,
+  fitForDiscord,
+  DISCORD_MESSAGE_BYTES,
+  shareFile,
+  SHARE_TTL_MS,
   getBrain,
   setBrainPoster,
   type Brain,
@@ -31,6 +37,7 @@ import { join } from "node:path";
 import type { BrainAccess } from "./config.ts";
 import type { AppContext } from "./types.ts";
 import { onReplySent } from "./typing.ts";
+import { tablesForDiscord } from "./discord-markdown.ts";
 import { getBrainRelay } from "./ask-relay.ts";
 import { findPatch, offerPatch } from "./patch-pr.ts";
 import { takeChatNotes } from "./chat-notes.ts";
@@ -58,20 +65,31 @@ export interface RouteInput {
   isConversationMode: boolean;
   access: BrainAccess;
   channelBrain: (channelId: string) => string | undefined;
+  /** `defaultBrain` from config: who answers where nothing was set. */
+  defaultBrain?: string;
   lookup?: (id: string) => Brain | undefined;
 }
 
-/** The brain id configured for a channel, falling back to its parent, then claude. */
+/** The configured default brain, or claude while it isn't loaded (plugin off). */
+export function defaultBrainId(configured: string | undefined, lookup: (id: string) => Brain | undefined = getBrain): string {
+  return configured && configured !== CLAUDE_BRAIN && lookup(configured) ? configured : CLAUDE_BRAIN;
+}
+
+/** The brain id configured for a channel, falling back to its parent, then the default (claude unless set). */
 export function resolveBrainId(
   channelId: string,
   parentId: string | null | undefined,
-  channelBrain: (channelId: string) => string | undefined
+  channelBrain: (channelId: string) => string | undefined,
+  defaultBrain?: string
 ): string {
-  return channelBrain(channelId) ?? (parentId ? channelBrain(parentId) : undefined) ?? CLAUDE_BRAIN;
+  return channelBrain(channelId) ?? (parentId ? channelBrain(parentId) : undefined) ?? defaultBrainId(defaultBrain);
 }
 
 export function decideRoute(input: RouteInput): RouteDecision {
-  const brainId = resolveBrainId(input.channelId, input.parentId, input.channelBrain);
+  const brainId =
+    input.channelBrain(input.channelId) ??
+    (input.parentId ? input.channelBrain(input.parentId) : undefined) ??
+    defaultBrainId(input.defaultBrain, input.lookup ?? getBrain);
   if (brainId === CLAUDE_BRAIN) return { kind: "claude" };
 
   // Upstream already required the allowlist; this only narrows further.
@@ -88,10 +106,10 @@ export function decideRoute(input: RouteInput): RouteDecision {
 
 const DISCORD_LIMIT = 2000;
 
-/** Split on paragraph/line boundaries where possible, hard-cut otherwise. */
+/** Rewrite what Discord can't render (tables), then split on paragraph/line boundaries where possible, hard-cut otherwise. */
 export function chunkForDiscord(text: string, limit = DISCORD_LIMIT): string[] {
   const chunks: string[] = [];
-  let rest = text.trim();
+  let rest = tablesForDiscord(text).trim();
   while (rest.length > limit) {
     const window = rest.slice(0, limit);
     const cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"));
@@ -506,6 +524,25 @@ export async function postBrainReply(
   replyTo?: string,
   opts: PostOptions = {}
 ): Promise<void> {
+  // Over Discord's limit: shrink (ffmpeg), or drop with a note, or Discord refuses the whole message.
+  // Still too big: a link served from this machine (remoteMcp.publicUrl), else a note.
+  if (reply.files?.some((f) => f.data.length > DISCORD_MESSAGE_BYTES)) {
+    const fit = await fitForDiscord(reply.files);
+    const lines = fit.notes.map((n) => `-# ${n}`);
+    for (const { file, note } of fit.dropped) {
+      if (!fileLinks) {
+        lines.push(`-# ${note}`);
+        continue;
+      }
+      try {
+        const { urlPath } = shareFile(fileLinks.dataDir, file);
+        lines.push(`📎 ${file.name} (${(file.data.length / 1024 / 1024).toFixed(1)} MB, too big for Discord): ${fileLinks.base}/${urlPath}\n-# link works for ${Math.round(SHARE_TTL_MS / 86_400_000)} days, while this Mac is on`);
+      } catch (e) {
+        lines.push(`-# ${note} (couldn't share it: ${errorMessage(e)})`);
+      }
+    }
+    reply = { ...reply, files: fit.files, text: [reply.text, ...lines].filter(Boolean).join("\n") };
+  }
   const choices = (reply.choices ?? []).filter(Boolean).slice(0, MAX_CHOICES);
   const fallback = choices.length ? "(pick one)" : reply.approvals?.length || reply.files?.length ? "" : "(no reply)";
   const chunks = chunkForDiscord(reply.text || fallback);
@@ -594,7 +631,7 @@ export async function postBrainReply(
     if (typeof id === "string") offerPatch(id, patch);
   }
   // One message per approval, so each card is resolved on its own.
-  const label = getBrain(brainId)?.label ?? brainId;
+  const label = brainLabel(brainId);
   for (const approval of reply.approvals ?? []) {
     const sent = await channel.send({ ...approvalMessage(label, approval), allowedMentions: NO_MENTIONS });
     const id = (sent as { id?: unknown } | undefined)?.id;
@@ -616,10 +653,21 @@ export function planOwnsPatch(board: Pick<TaskBoard, "tasks">, index: number, la
 
 /** Where brain replies' images are kept (the data dir); set at boot by installBrainPoster. */
 let threadFilesDir: string | null = null;
+/** Too-big files are linked from here (remoteMcp on, with a `publicUrl`); null = they're left out with a note. */
+let fileLinks: { dataDir: string; base: string } | null = null;
+export function setFileLinks(links: { dataDir: string; base: string } | null): void {
+  fileLinks = links;
+}
 
 /** Lets plugins post late results (background jobs) through the same formatting. */
 export function installBrainPoster(ctx: AppContext): void {
   threadFilesDir = ctx.DATA_DIR;
+  try {
+    const remote = loadRemoteMcpConfig(ctx.DATA_DIR);
+    setFileLinks(remote.enabled && remote.publicUrl ? { dataDir: ctx.DATA_DIR, base: remote.publicUrl } : null);
+  } catch {
+    setFileLinks(null);
+  }
   loadTaskBoards(ctx.DATA_DIR);
   setBrainPoster(async (brainId, chatKey, reply) => {
     const fetched = await ctx.discord?.channels.fetch(chatKey).catch(() => null);
@@ -651,7 +699,7 @@ export function runningWork(): string[] {
 
 /**
  * Run `job` when the conversation `chatKey` is free: Discord messages and
- * askBrain share the queue, so nothing talks over a reply in progress.
+ * delegate share the queue, so nothing talks over a reply in progress.
  */
 export function inConversation<T>(chatKey: string, job: () => Promise<T>): Promise<T> {
   const run = (queues.get(chatKey) ?? Promise.resolve()).then(job);
