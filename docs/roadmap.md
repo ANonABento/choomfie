@@ -227,6 +227,19 @@
 - [ ] Daemon monitors and load-balances across brains
 - [ ] Discord progress reporting from each brain
 
+## Next (order set Dec 1)
+
+1. [ ] **`/usage` for every brain** — the brain here first, then every connected brain, one bar per account: Claude's windows, each free provider's requests today vs its limit and reset, web-brain accounts that are out and until when, harness quotas.
+2. [ ] **Find models without spending requests** — what exists from each provider's `/models` (new ones appear, retired ones drop, automatically); what's free from the listing's own fields plus a maintained public list, re-read weekly; whether it answers learned from the first real call, not a "say ok" probe (250 of 329 logged calls were probes).
+3. [ ] **Automatic review and hand-off** — a tool agents call to send work off ("review this plan", "this failed, pass it on"); plans reviewed before tasks run, tasks checked against `plan.md`. **Discuss the rules with the owner before building** (which brains may receive automatic hand-offs, when it triggers).
+4. [ ] **Local tools allowlist** — `git` / `gh` read commands and the repo's own checks run without a Run card; everything else keeps it. A sandbox only if the allowlist proves too narrow.
+5. [ ] **Google through a brain that has it** — capability tags (`calendar`, `email`, `drive`) on `gemini-web` (signed in to Google, with its apps built in); "add an event" is a `delegate`. No Google login of our own.
+6. [ ] **Scheduled actions** — a repeating schedule that sends a prompt to a brain (reminders already repeat). A daily digest is one of these. Build when there's a first real use.
+7. [ ] **Always-on mode** — the bot follows a channel without being @mentioned: reply, react, send a GIF, or stay quiet. Mostly a context problem (following a group conversation cheaply); where the context store pays off.
+8. [ ] **More members + comparing free-model lists**, as one step (feeds from 2's weekly list read).
+
+Decided Dec 1: **no fallback to Claude** when every free provider is out — fail hard and say so. **Memory paused** after context step 2 (the store and retrieval are built; nothing writes or reads it yet). Gemini gaps (Deep Research, music/video) later.
+
 ## Phase 15.5: Free Brain (Core done)
 
 > `/brain free` — free API tiers + web brains behind one router. See [free-brain.md](free-brain.md); routing, context and delegation plan in [brains-plan.md](brains-plan.md).
@@ -253,7 +266,7 @@
 - [x] Default brain for unset channels and DMs (`/config defaultBrain`)
 - [ ] Local tools for free's API models (one shared tool loop with web brains); git helpers that know the repo
 - [ ] Ranking from evidence: probe benchmark (`doctor --rank`), implicit signals, bandit ordering — once the turn log has a few weeks of routes
-- [ ] Persistent cooldowns (key benches and quota resets already persist); opt-in fallback to Claude when every free provider is limited
+- [ ] Persistent cooldowns (key benches and quota resets already persist). ~~Fallback to Claude when every free provider is limited~~ — decided against Dec 1: fail hard and say so
 - [ ] Non-LLM freemium — image generation, TTS/STT, search, embeddings behind the same router pattern
 
 ## Phase 16: Extended Autonomy
