@@ -27,6 +27,72 @@ Choomfie's chat store (`chats` / `chat_bindings`) is the **index** for every bra
 
 **The Discord thread is the one transcript every brain writes to.** That's what lets a handoff work without any backend exporting its history.
 
+## Context and memory: measured Dec 1, and the design
+
+### What each brain pays for context
+
+Brains are billed differently, so the same 500 tokens cost different things:
+
+| Brain | Billed by | What extra context costs | So |
+|---|---|---|---|
+| Claude (subscription) | usage weighted by tokens; a cache read is ~10% of fresh input | almost nothing if it sits in the cached prefix; a full re-read of everything after it if it changes | **order matters more than size**: stable things first, anything per-turn last |
+| API brains (free tiers) | requests and tokens per minute/day; nothing reliably cached | every token, every call (the whole transcript is resent) | **size is the cost**: hard per-call budget |
+| Web brains (Waymond, Gemini) | messages; the site holds the conversation | bloat in the site's conversation, and drift when the same frame repeats | **send once per conversation**, a one-line reminder after |
+| Harnesses (agy, OpenCode) | a weekly or per-request quota; the CLI holds context | same as web | once per conversation; the CLI reads its folder's AGENTS.md itself |
+
+### Measured (Dec 1)
+
+**Claude daemon sessions** (9 sessions, Nov 8–16, from the SDK transcripts):
+- Every session starts at ~20k tokens. Choomfie's share is ~0.7k: MCP instructions (persona + rules, 452) and the daemon append (223). Choomfie's 36 tools (~4.4k tokens of schemas) are **deferred**: names only, loaded with ToolSearch when used.
+- Cache works: 91–98% of input tokens were cache reads, one cache break in 9 sessions. Resident size is not where Claude's cost is.
+- Long sessions grow from tool results: in the two biggest (88 and 41 calls, peaking at 166k), almost all of it was `Read` of images (CAD renders). Persona and memory are noise next to that.
+- **The owner's setup leaks into the bot's sessions** despite `settingSources: ["project"]`: a skill listing (~1.8k tokens: dataviz, artifact-design, …), the subagent listing (~1k), `~/.claude/CLAUDE.md` (found walking up from the chat home, which sits under `~/.claude/`; it says "never run subagents"), and the owner's email in session context. All cached, but it's clutter the persona doesn't need and instructions meant for the owner's own sessions.
+
+**Memory:** Choomfie's store is **empty**: 0 core memories, 0 archival, 0 embeddings. Nothing writes to it. The only memory being written is Claude Code's own auto-memory in the daemon's home project (one entry), which no other brain sees. And if it weren't empty, core memories ride in the MCP instructions under a 2,048-character cap that persona + rules already fill to 1,809, so about 240 characters would fit before they're dropped; they're also frozen at worker start.
+
+**API brains** (329 logged calls): an answer's prompt is ~350–600 tokens (system prompt ~160: persona and Discord rules); the classifier costs ~365 tokens a call, as much as an answer. Lean already; the embeddings stage cut classifier calls 37%.
+
+**Web brains:** Waymond (331 turns, the most-used brain) gets its mode frame on **every** message: `auto` is ~715 tokens (others 340–690), so ~235k tokens of repeated frame went into Ambition conversations. Gemini web gets the local-tools guide (~300 tokens with `#!ask`) on a conversation's first message and a 25-token reminder after: the pattern to copy.
+
+**Harnesses:** the raw message only, no persona or memory. Fine for now.
+
+### Design: one context store, injected per brain
+
+**One store, three kinds of item**, all in Choomfie's SQLite (the existing `archival_memory` + `archival_memory_embeddings` tables, plus a `kind` and scope):
+- **Memories:** facts about the owner, people, projects ("prefers lean prints", "robot lives at trashcam.local"). Scope: global or a location.
+- **Lessons:** what a task taught, tagged with its mode (the brain library's `lessons/`).
+- **Know-how:** mode guidance split into small chunks (library `core/`, `checklists/`), tool guides (`#!run`, `#!ask`), retrieved instead of framed.
+
+**Pinned vs retrieved.** Persona, security rules and Discord rules stay pinned (small, stable, every brain). Everything else is retrieved per message: embed the message (local Ollama, ~10 ms, already used by the classifier), take the top-k above a similarity floor, stop at the brain's budget.
+
+**Injected where each brain pays least:**
+
+| Brain | Where | Budget |
+|---|---|---|
+| Claude | a `<context>` block after the `<channel>` block in the turn's message (never in the system prompt, which would break the cache; the channel block stays byte-identical) | ~1k tokens; only items not already given in this session |
+| API brains | appended to the system prompt for that call | ~300 tokens; none for a `chat`-bucket message under 3 words |
+| Web brains, harnesses | with the first message of a site conversation, after `/compact`, and on a mode change; afterwards only items new to this conversation | ~1.5k on open, ~200 after |
+
+**Who writes memories** (the missing half: today nothing does):
+- The owner, explicitly: `/memory save`, and "remember that …" in any brain (Claude through `save_memory`; others through a `Remember:` line Choomfie strips, like the planned `Lesson:` line).
+- Automatically, at the moments a summary is already made (Claude's compaction handoff, free's rolling summary, a web brain's `/compact`, a `/brain` handoff): free's summarizer also pulls out durable facts as candidate memories. Candidates are saved as low-confidence and promoted when they come up again; nothing is invented from a single message.
+- Decay: never-retrieved items lose rank over weeks and get archived, not deleted.
+
+**Privacy: memories are not all safe to send everywhere.** Gemini's free tier trains on prompts; NVIDIA's trial forbids production; web sites keep everything. Each item carries a sensitivity (`private`: Claude and local models only; `normal`: any brain). Default for auto-extracted memories is `private` until the owner says otherwise.
+
+### Steps, smallest first
+
+1. **Free wins:**
+   - Waymond's frame once per conversation (and on a mode change), a reminder line after. Gate: the code/cad benchmark, frame-once vs every-message. Waymond keeps no instructions between messages, so this may lose quality; the benchmark decides.
+   - Daemon chat home out of `~/.claude/` (stops `~/.claude/CLAUDE.md` loading), and the subagent and skill listings off for daemon sessions if the SDK allows it.
+   - Core memories out of the 2,048-character MCP instructions.
+2. **The store and retriever:** schema (`kind`, scope, sensitivity, hits), `retrieve(message, brain, budget)`, `apibrain eval`-style scoring on a labelled set of message → expected items.
+3. **Writers:** `Remember:` lines, extraction at summary time, decay.
+4. **Wire it in:** API brains first (cheapest to measure), then web brains on conversation open, then Claude's per-turn block.
+5. **Library migration:** Waymond's `core/` and `checklists/` as know-how items, `lessons/` as lessons; mode frames shrink to what's left. Kept only if the benchmark doesn't drop (the brain library's rule).
+
+Open question: Claude Code's auto-memory in the daemon home (and the owner's memory in their own Claude Code projects) stays separate, or is mirrored into the store so every brain sees it.
+
 ## Decisions
 
 1. **Routing: API models float, stateful members lock** (decided). Alternatives weighed:
@@ -54,7 +120,7 @@ Choomfie's chat store (`chats` / `chat_bindings`) is the **index** for every bra
 
 ## Parked: modes rework
 
-Park until the multi-brain and free systems are working and tested. Today a mode is a fixed prompt frame added to every message, which risks context poisoning: it can pull a model off what it's good at. Direction:
+Unparked Dec 1 as part of [Context and memory](#context-and-memory-measured-dec-1-and-the-design) (step 5). Today a mode is a fixed prompt frame added to every message, which risks context poisoning: it can pull a model off what it's good at. Direction:
 
 - **Global but soft:** a mode works for any brain. It's guidance the model can draw on, not a frame forced onto every turn.
 - **Retrieved, not fixed:** mode know-how lives in a store with embeddings (snippets, checklists, examples). Only what's relevant to this message is pulled in. This shares a backend with the memory rework.
