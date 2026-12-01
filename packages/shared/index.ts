@@ -94,6 +94,7 @@ export {
   resolveDataDir,
   DEFAULT_DATA_DIR_SUFFIX,
   chatHomeDir,
+  legacyChatHomeDir,
 } from "./paths.ts";
 
 // Secret-file helpers

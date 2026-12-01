@@ -31,11 +31,25 @@ export const DEFAULT_DATA_DIR_SUFFIX = ".claude/plugins/data/choomfie-inline";
 
 /**
  * Where a Claude chat runs when nobody picked a project (`/clear cwd:`): an
- * empty folder in the data dir, so a session loads no project's CLAUDE.md,
- * settings or auto-memory it doesn't need — a chat in the Choomfie repo
- * paid ~8k tokens of developer docs per session.
+ * empty folder, so a session loads no project's CLAUDE.md, settings or
+ * auto-memory it doesn't need — a chat in the Choomfie repo paid ~8k tokens of
+ * developer docs per session.
+ *
+ * Never under `~/.claude/`: Claude Code looks for CLAUDE.md in every folder
+ * above the cwd, so a home inside the default data dir loaded the owner's
+ * `~/.claude/CLAUDE.md` into every bot session as if it were project
+ * instructions (measured Dec 1). A data dir elsewhere keeps its home inside it.
  */
-export function chatHomeDir(dataDir: string): string {
+export function chatHomeDir(dataDir: string, home = process.env.HOME ?? ""): string {
+  const claudeDir = home ? join(home, ".claude") : "";
+  if (claudeDir && (dataDir === claudeDir || dataDir.startsWith(`${claudeDir}/`))) {
+    return join(home, ".local", "share", "choomfie", "home");
+  }
+  return join(dataDir, "home");
+}
+
+/** The chat home before Dec 1 (`<data dir>/home`); chats created there keep it, since a resume needs its cwd. */
+export function legacyChatHomeDir(dataDir: string): string {
   return join(dataDir, "home");
 }
 

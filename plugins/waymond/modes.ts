@@ -3,9 +3,10 @@
  * root, apt/pip, internet, a persistent workspace) into a coding agent, a
  * planner or a CAD bench.
  *
- * Waymond keeps no instructions of ours between messages, and a skill in its
- * workspace isn't reliably picked up, so each frame rides along on every
- * message. Each one says how to work *and* what to hand back, because the
+ * Waymond keeps no instructions of ours outside the conversation, and a skill
+ * in its workspace isn't reliably picked up, so a frame goes in the
+ * conversation itself: with its first message, and again on a mode change
+ * (`frameOnce`; later messages get a one-line reminder). Each one says how to work *and* what to hand back, because the
  * deliverable (a patch, an STL) is what the Discord side turns into
  * attachments and buttons.
  *

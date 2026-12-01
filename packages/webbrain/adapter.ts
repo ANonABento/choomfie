@@ -126,6 +126,14 @@ export interface SiteAdapter {
   modes?: SiteMode[];
   /** The mode a chat runs in when none is set (`/mode off`). */
   defaultMode?: string;
+  /**
+   * Send a mode's frame once per site conversation (its first message, and
+   * again on a mode change or in a new conversation), then a one-line reminder.
+   * The frame stays in the site's history, so repeating it only bloats it:
+   * Waymond's `auto` frame is ~715 tokens and rode on all 331 of its turns
+   * by Dec 1. Off: the frame rides on every message.
+   */
+  frameOnce?: boolean;
   /** Default browser engine; config.json `webbrain.<id>.engine` overrides. */
   engine?: EngineName;
   /** Link to a conversation, for messages that point the owner at the site. */
