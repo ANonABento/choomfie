@@ -23,6 +23,7 @@
  * auto-run.
  */
 
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
 export const RUN_LANG = "run";
@@ -187,8 +188,11 @@ export interface RunResult {
   timedOut?: boolean;
 }
 
+/** The owner's login shell on macOS; `sh` where there is no zsh (Linux CI, a second host). */
+const SHELL = existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/sh";
+
 export async function runCommand(cmd: string, cwd = homedir(), timeoutMs = TIMEOUT_MS): Promise<RunResult> {
-  const proc = Bun.spawn(["/bin/zsh", "-lc", cmd], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1", PWD: cwd } });
+  const proc = Bun.spawn([SHELL, "-lc", cmd], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1", PWD: cwd } });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
