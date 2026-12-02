@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isLookOnly, runCalls, withoutRunBlocks } from "../local-tools.ts";
+import { clipOutput, isCheck, isLookOnly, runCalls, withoutRunBlocks } from "../local-tools.ts";
 
 describe("runCalls", () => {
   test("blocks marked #!run (marker inside the code) or with language run; others ignored", () => {
@@ -53,5 +53,24 @@ describe("isLookOnly: memory and kernel reads", () => {
     expect(isLookOnly("sysctl -w kern.maxfiles=1")).toBe(false);
     expect(isLookOnly("sysctl kern.maxfiles=1")).toBe(false);
     expect(isLookOnly("memory_pressure -l critical")).toBe(false);
+  });
+});
+
+describe("a repo's own checks", () => {
+  test("tests, lint and type-checks run without asking; fixing, snapshot updates, installs and builds ask", () => {
+    for (const c of ["cd ~/choomfie && bun test", "bun run lint", "bun run type-check", "npm test", "npx tsc --noEmit", "cargo test", "pytest -q", "python3 -m pytest tests/", "make check", "eslint .", "go test ./...", "gh pr diff 12", "git blame x.ts", "git tag"]) {
+      expect([c, isLookOnly(c)]).toEqual([c, true]);
+    }
+    for (const c of ["bun test -u", "bun run lint --fix", "eslint . --fix", "ruff check --fix", "cargo clippy --fix", "make install", "bun install", "bun run deploy", "npm run build", "git tag -d v1", "bun test && rm -rf x"]) {
+      expect([c, isLookOnly(c)]).toEqual([c, false]);
+    }
+  });
+
+  test("a check keeps the end of its output, where the verdict is; a status command keeps the start", () => {
+    expect(isCheck("cd ~/x && bun test")).toBe(true);
+    expect(isCheck("git status")).toBe(false);
+    const text = `${"a".repeat(50)}END`;
+    expect(clipOutput("bun test", text, 10)).toBe("(43 earlier characters cut) …\naaaaaaaEND");
+    expect(clipOutput("git log", text, 10)).toBe("aaaaaaaaaa\n… (43 more characters cut)");
   });
 });
