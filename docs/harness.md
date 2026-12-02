@@ -17,6 +17,8 @@ A **harness** is a coding-agent CLI installed on this machine, driven as a Choom
 
 The agent runs tools **on this machine**. Only the owner gets the working modes. Anyone else's message runs in the spec's read-only mode, whatever `/mode` says.
 
+**Asking another brain** (`ask_brain`, ACP only): the owner's working runs get one tool, `ask_brain(to, task, model?)`, the harness's equivalent of Claude's `delegate`: images or music from a brain that makes them, cheap text work to `free`. ACP's baseline tool server is stdio (Antigravity supports nothing else; OpenCode also takes HTTP), so the session is given `ask-server.ts`, a relay the CLI starts itself, which calls a loopback endpoint in the worker with a token that lives only for that run (`ask-tool.ts`). It goes through `askBrain` → `delegate`: depth-limited, files saved under the data dir and their paths returned. Read-only runs and other people's runs get no tool. The CLI may ask permission to use it, which arrives as the usual Allow/Deny card.
+
 ## Harnesses
 
 | Brain | CLI | Free? | Modes |

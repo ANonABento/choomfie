@@ -66,6 +66,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@choomfie/shared": "workspace:*",
+        "@modelcontextprotocol/sdk": "^1.0.0",
       },
     },
     "packages/shared": {

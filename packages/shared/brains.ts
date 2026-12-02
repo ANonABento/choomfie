@@ -305,6 +305,8 @@ export interface AskRequest {
   from: string;
   depth: number;
   files?: string[];
+  /** For this task only, the model inside that brain. */
+  model?: string;
 }
 export interface AskResult {
   label: string;

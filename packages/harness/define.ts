@@ -9,6 +9,7 @@
  * this machine.
  */
 
+import { openAskRun } from "./ask-tool.ts";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import {
@@ -19,6 +20,7 @@ import {
   pushBrainReply,
   QuotaReachedError,
   isQuotaReached,
+  DELEGATION_DEPTH,
   statusLine,
   type Brain,
   type BrainFile,
@@ -219,6 +221,10 @@ export function createHarnessBrain(spec: HarnessSpec, ctx: PluginContext, deps: 
     const status = await statusLine(ctx, message.chatKey, message.progress);
     status.begin();
     const timeoutMs = spec.timeoutMs ?? 20 * 60_000;
+    // The owner's working runs can ask another brain (ask_brain); read-only runs and other people's can't.
+    const ask = owner && mode !== spec.readOnlyMode
+      ? openAskRun({ self: spec.id, from: spec.label, conversation: `ask:${spec.id}:${chat.id}`, depth: Number(message.meta[DELEGATION_DEPTH] ?? 0) || 0 })
+      : null;
     let r;
     try {
       r = await acpTurn(
@@ -234,10 +240,12 @@ export function createHarnessBrain(spec: HarnessSpec, ctx: PluginContext, deps: 
           progress: (line) => status.progress(`${line} (${spec.label})`),
           // Only the owner can allow anything; a read-only turn is refused whatever it asks.
           ...(owner && mode !== spec.readOnlyMode ? { permission: (ask: PermissionAsk) => askOwner(message.chatKey, ask) } : {}),
+          ...(ask ? { mcpServers: [ask.server] } : {}),
         },
         deps.acpSpawn
       );
     } finally {
+      ask?.close();
       await status.close();
     }
     if (r.ref && r.ref !== chat.backendRef) chats!.setBackendRef(chat.id, r.ref);
