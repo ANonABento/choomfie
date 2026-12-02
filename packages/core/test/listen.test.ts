@@ -211,6 +211,14 @@ describe("parseListenAnswer", () => {
     expect(parseListenAnswer("ramen sounds great")).toEqual({ kind: "reply", text: "ramen sounds great" });
   });
 
+  test("the free brain's footer doesn't hide the marker, and stays under a reply", () => {
+    expect(parseListenAnswer("[react 👋]\n-# via Groq · gpt-oss-120b · chat")).toEqual({ kind: "react", emoji: "👋" });
+    expect(parseListenAnswer("[skip]\n-# via Groq · gpt-oss-120b · chat")).toEqual({ kind: "skip" });
+    expect(parseListenAnswer("-# via Groq · chat")).toEqual({ kind: "skip" });
+    expect(parseListenAnswer("[gif wave]\n-# via Groq")).toEqual({ kind: "gif", query: "wave" });
+    expect(parseListenAnswer("i'm good~\n-# via NVIDIA NIM · chat")).toEqual({ kind: "reply", text: "i'm good~\n-# via NVIDIA NIM · chat" });
+  });
+
   test("gif marker", () => {
     expect(parseListenAnswer("[gif happy dance]")).toEqual({ kind: "gif", query: "happy dance" });
     expect(parseListenAnswer("[gif cat] lol")).toEqual({ kind: "reply", text: "lol" });

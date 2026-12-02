@@ -65,6 +65,9 @@ import {
 import type { FreeConfig } from "./config.ts";
 import { PROVIDERS } from "./providers/index.ts";
 
+/** Per-model limit for an always-on look (`meta.listen`). */
+const LISTEN_MODEL_TIMEOUT_MS = 20_000;
+
 export const FREE_BRAIN = "free";
 /** Known API providers: one with no key is unavailable, not a brain to look for. */
 /** Added to the system prompt only when tool work fell to a text model. */
@@ -344,13 +347,13 @@ export function createFreeBrain(deps: FreeBrainDeps, ctx: PluginContext): Brain 
     return { bucket: chosen, by, targets: targets.filter(isApi), locked: false, ...why, ...(offers.length ? { suggest: offers } : {}) };
   }
 
-  async function answerWithApi(member: ApiMember, t: Target, chatId: string, framed: string, filePaths: string[], signal: AbortSignal, bucketId?: string): Promise<Answer> {
+  async function answerWithApi(member: ApiMember, t: Target, chatId: string, framed: string, filePaths: string[], signal: AbortSignal, bucketId?: string, timeoutMs?: number): Promise<Answer> {
     const current = userContent(framed, filePaths, member.vision(t.model));
     const budget = Math.min(member.contextTokens, config.contextTokens ?? Infinity);
     const persona = personaOf(ctx);
     // Only on the turns that need it: work meant for a brain with tools, answered by a text model.
     const frame = bucket(bucketId ?? "")?.brains.length ? NO_TOOLS_FRAME : undefined;
-    const r = await apiTurn({ member, model: t.model, transcript, chatId, system: systemPrompt(persona, frame, ctx.memoryContext?.()), persona, current, signal, budget });
+    const r = await apiTurn({ member, model: t.model, transcript, chatId, system: systemPrompt(persona, frame, ctx.memoryContext?.()), persona, current, signal, budget, timeoutMs });
     return { reply: { text: r.text || `(${member.label} sent an empty reply)` }, record: current.record, model: r.model };
   }
 
@@ -517,7 +520,8 @@ export function createFreeBrain(deps: FreeBrainDeps, ctx: PluginContext): Brain 
           attempt: (t) => {
             run.member = t.member;
             const api = members.get(t.member);
-            if (api) return answerWithApi(api, t, chat.id, framed, message.filePaths, abort.signal, decision.bucket);
+            // An always-on look is a chat reply: a model that hangs is skipped after 20 s, not 120.
+            if (api) return answerWithApi(api, t, chat.id, framed, message.filePaths, abort.signal, decision.bucket, message.meta?.listen === "true" ? LISTEN_MODEL_TIMEOUT_MS : undefined);
             return answerWithBrain(lookup(t.member)!, message, chat.id, framed, decision);
           },
         });
