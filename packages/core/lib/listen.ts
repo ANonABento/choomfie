@@ -331,9 +331,15 @@ export function listenPrompt(history: HeardMessage[], opts: { botName: string; c
 
 export type ListenAnswer = { kind: "skip" } | { kind: "react"; emoji: string } | { kind: "gif"; query: string } | { kind: "reply"; text: string };
 
-/** A brain's answer to `listenPrompt` with markers. Anything unmarked is a reply; empty is a skip. */
+/**
+ * A brain's answer to `listenPrompt` with markers. Anything unmarked is a
+ * reply; empty is a skip. Footer lines (`-# via Groq · …`, added by the free
+ * brain) are set aside while reading the marker, and kept under a reply.
+ */
 export function parseListenAnswer(raw: string): ListenAnswer {
-  const text = raw.trim();
+  const lines = raw.trim().split("\n");
+  const footer = lines.filter((l) => l.startsWith("-# ")).join("\n");
+  const text = lines.filter((l) => !l.startsWith("-# ")).join("\n").trim();
   if (!text || /^\[?\s*skip\s*\]?\.?$/i.test(text)) return { kind: "skip" };
   const react = text.match(/^\[react\s+([^\]\s]+)\s*\]$/i);
   if (react) return { kind: "react", emoji: react[1] };
@@ -341,5 +347,5 @@ export function parseListenAnswer(raw: string): ListenAnswer {
   if (gif) return { kind: "gif", query: gif[1].trim() };
   // A marker followed by text: the brain did both; the text wins.
   const stripped = text.replace(/^\[(skip|react\s+[^\]]*|gif\s+[^\]]*)\]\s*/i, "").trim();
-  return stripped ? { kind: "reply", text: stripped } : { kind: "skip" };
+  return stripped ? { kind: "reply", text: footer ? `${stripped}\n${footer}` : stripped } : { kind: "skip" };
 }

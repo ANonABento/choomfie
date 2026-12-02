@@ -22,6 +22,8 @@ export interface ApiTurnInput {
   budget?: number;
   /** Who the model speaks as: a leading "Name:" label is cut from the reply. */
   persona?: Persona;
+  /** Give up on this model sooner than the client's default (120 s): always-on looks can't wait that long. */
+  timeoutMs?: number;
 }
 
 /** One answer from one API member, with the chat's history to its budget. Records nothing. */
@@ -38,7 +40,7 @@ export async function apiTurn(input: ApiTurnInput): Promise<Completion & { token
     current: input.current,
     budget,
   });
-  const r = await input.member.complete(built.messages, { model: input.model, signal: input.signal, tokens: built.tokens, purpose: "answer", chatId: input.chatId });
+  const r = await input.member.complete(built.messages, { model: input.model, signal: input.signal, tokens: built.tokens, purpose: "answer", chatId: input.chatId, timeoutMs: input.timeoutMs });
   return { ...r, text: stripSpeakerLabel(r.text, input.persona), tokens: built.tokens };
 }
 

@@ -5,6 +5,7 @@
 import {
   Client,
   Events,
+  MessageFlags,
   GatewayIntentBits,
   Partials,
   type Message,
@@ -45,6 +46,16 @@ const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
 
 function notifyMcp(ctx: AppContext, message: NotificationMessage): void {
   (ctx.mcp as McpTransport).notification?.(message);
+}
+
+/**
+ * One of the bot's own messages that is part of the chat. Not: replies only
+ * the owner sees (Discord still delivers them to the bot), slash-command
+ * answers, or status notes made only of `-#` lines.
+ */
+function isChatMessage(message: Message): boolean {
+  if (message.flags.has(MessageFlags.Ephemeral) || message.interactionMetadata) return false;
+  return message.content.split("\n").some((l) => l.trim() && !l.startsWith("-# ")) || message.attachments.size > 0 || message.embeds.length > 0;
 }
 
 /** A Discord message as the always-on listener keeps it: text with mentions as names, attachments noted. */
@@ -201,7 +212,7 @@ export function createDiscordClient(ctx: AppContext): Client {
     const selfId = discord.user!.id;
     const listening = !!message.guild && !!ctx.config.getListen(message.channelId);
     if (message.author.bot) {
-      if (listening && message.author.id === selfId) getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId));
+      if (listening && message.author.id === selfId && isChatMessage(message)) getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId));
       return;
     }
 
