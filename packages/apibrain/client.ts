@@ -26,8 +26,15 @@ export interface ChatRequest {
   maxTokens?: number;
   temperature?: number;
   signal?: AbortSignal;
-  /** Give up after this long. Default 120s (big free models can be slow). */
+  /** Give up after this long in all. Default 120s (big free models can be slow). */
   timeoutMs?: number;
+  /**
+   * Give up when the provider sends nothing for this long: before the first
+   * piece of the answer, or between pieces. Default 45 s. A dead connection
+   * (Gemini once held one open, silent, for the full 120 s) is caught here,
+   * while a slow model that is writing keeps going.
+   */
+  silenceMs?: number;
   /** `reasoning_effort`, for a model known to reason (others may refuse the field). */
   reasoningEffort?: "low" | "medium" | "high";
 }
@@ -154,35 +161,177 @@ function authHeaders(apiKey: string | undefined, extra?: Record<string, string>)
   return { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}), ...extra };
 }
 
+type Usage = { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
+type Choice = { message?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null } };
+type Delta = { content?: string | null; reasoning?: string | null; reasoning_content?: string | null };
+
+/** Base URLs that refused `stream: true`: asked in one piece from then on. */
+const noStream = new Set<string>();
+export const DEFAULT_SILENCE_MS = 45_000;
+
+/** A failed answer that says streaming isn't supported (so ask again in one piece). */
+function refusesStreaming(status: number, body: string): boolean {
+  return (status === 400 || status === 422) && /\bstream/i.test(body);
+}
+
+/**
+ * One chat completion. Asked as a stream (SSE) so silence can be told apart
+ * from slowness: `silenceMs` without a byte ends it as a `timeout`, which the
+ * router answers by trying the next model. A provider that ignores `stream`
+ * and answers in one JSON piece is read that way; one that refuses it is
+ * asked again without, and remembered.
+ */
 export async function chatCompletion(req: ChatRequest, fetchImpl: FetchLike = fetch): Promise<ChatResponse> {
-  const signal = linkedSignal(req.signal, req.timeoutMs ?? 120_000);
-  const res = await send(
-    fetchImpl,
-    `${req.baseURL}/chat/completions`,
-    {
-      method: "POST",
-      headers: authHeaders(req.apiKey, req.headers),
-      body: JSON.stringify({
-        model: req.model,
-        messages: req.messages,
-        stream: false,
-        ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
-        ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-        ...(req.reasoningEffort ? { reasoning_effort: req.reasoningEffort } : {}),
-      }),
-    },
-    signal,
-    req.signal
-  );
-  const rate = parseRateHeaders(res.headers);
-  const body = await res.text().catch(() => "");
-  if (!res.ok) throw classifyFailure(res.status, body, rate);
-  let data: {
-    model?: string;
-    choices?: { message?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
-    error?: { message?: string; code?: number | string };
+  const stream = !noStream.has(req.baseURL);
+  try {
+    return await completionOnce(req, fetchImpl, stream);
+  } catch (e) {
+    if (stream && e instanceof StreamRefused) {
+      noStream.add(req.baseURL);
+      return completionOnce(req, fetchImpl, false);
+    }
+    throw e;
+  }
+}
+
+class StreamRefused extends Error {}
+
+async function completionOnce(req: ChatRequest, fetchImpl: FetchLike, stream: boolean): Promise<ChatResponse> {
+  const silenceMs = req.silenceMs ?? DEFAULT_SILENCE_MS;
+  const quiet = new AbortController();
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => quiet.abort(new DOMException("silent", "TimeoutError")), silenceMs);
   };
+  const signal = AbortSignal.any([linkedSignal(req.signal, req.timeoutMs ?? 120_000), quiet.signal]);
+  heard();
+  try {
+    const res = await send(
+      fetchImpl,
+      `${req.baseURL}/chat/completions`,
+      {
+        method: "POST",
+        headers: authHeaders(req.apiKey, req.headers),
+        body: JSON.stringify({
+          model: req.model,
+          messages: req.messages,
+          stream,
+          ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
+          ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+          ...(req.reasoningEffort ? { reasoning_effort: req.reasoningEffort } : {}),
+        }),
+      },
+      signal,
+      req.signal,
+    );
+    const rate = parseRateHeaders(res.headers);
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      if (stream && refusesStreaming(res.status, body)) throw new StreamRefused();
+      throw classifyFailure(res.status, body, rate);
+    }
+    const isSse = /text\/event-stream/i.test(res.headers.get("content-type") ?? "");
+    if (isSse) return fromStream(await readStream(res, heard, signal, req.signal), req, rate);
+    return fromJson(await readAll(res, heard, signal, req.signal), req, rate);
+  } finally {
+    clearTimeout(silenceTimer);
+  }
+}
+
+/** Read a body chunk by chunk, resetting the silence timer on each one. */
+async function readChunks(res: Response, heard: () => void, signal: AbortSignal, external: AbortSignal | undefined, onText: (t: string) => void): Promise<void> {
+  const reader = res.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
+  });
+  aborted.catch(() => {});
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), aborted]);
+      if (done) break;
+      heard();
+      onText(decoder.decode(value, { stream: true }));
+    }
+    onText(decoder.decode());
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    if (external?.aborted) throw e;
+    const name = (e as { name?: string })?.name;
+    if (name === "TimeoutError" || name === "AbortError") throw new ProviderError("timeout", "went silent");
+    throw new ProviderError("network", e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function readAll(res: Response, heard: () => void, signal: AbortSignal, external?: AbortSignal): Promise<string> {
+  let body = "";
+  await readChunks(res, heard, signal, external, (t) => (body += t));
+  return body;
+}
+
+/** The SSE `data:` payloads, in order (comments and keep-alives dropped). */
+async function readStream(res: Response, heard: () => void, signal: AbortSignal, external?: AbortSignal): Promise<string[]> {
+  const events: string[] = [];
+  let buf = "";
+  const take = (final: boolean) => {
+    const lines = buf.split(/\r?\n/);
+    buf = final ? "" : (lines.pop() ?? "");
+    for (const line of lines) if (line.startsWith("data:")) events.push(line.slice(5).trim());
+  };
+  await readChunks(res, heard, signal, external, (t) => {
+    buf += t;
+    take(false);
+  });
+  take(true);
+  return events;
+}
+
+/** A stream's pieces put back together. */
+export function fromStream(events: string[], req: Pick<ChatRequest, "model">, rate: RateSnapshot): ChatResponse {
+  let text = "";
+  let thought = false;
+  let model: string | undefined;
+  let usage: Usage | undefined;
+  for (const data of events) {
+    if (!data || data === "[DONE]") continue;
+    let chunk: { model?: string; choices?: { delta?: Delta; message?: Delta }[]; usage?: Usage | null; x_groq?: { usage?: Usage }; error?: { message?: string; code?: number | string } };
+    try {
+      chunk = JSON.parse(data);
+    } catch {
+      continue;
+    }
+    if (chunk.error) throw classifyFailure(Number(chunk.error.code) || 502, chunk.error.message ?? JSON.stringify(chunk.error), rate);
+    model ??= chunk.model;
+    const u = chunk.usage ?? chunk.x_groq?.usage;
+    if (u) usage = u;
+    const d = chunk.choices?.[0]?.delta ?? chunk.choices?.[0]?.message;
+    if (d?.content) text += d.content;
+    if (d?.reasoning || d?.reasoning_content) thought = true;
+  }
+  const reasoned = thought || (usage?.completion_tokens_details?.reasoning_tokens ?? 0) > 0 || /<think>/i.test(text);
+  if (!text && !thought) throw new ProviderError("server", "answer had no text");
+  const answer = stripThinking(text);
+  return {
+    text: answer,
+    model: model ?? req.model,
+    // Not every stream reports usage; quotas still need a number, so estimate the answer (chars / 4).
+    usage: usage ? { prompt: usage.prompt_tokens ?? 0, completion: usage.completion_tokens ?? 0 } : { prompt: 0, completion: Math.ceil(text.length / 4) },
+    rate,
+    ...(reasoned ? { reasoned } : {}),
+  };
+}
+
+function fromJson(body: string, req: Pick<ChatRequest, "model">, rate: RateSnapshot): ChatResponse {
+  // A stream sent without the event-stream content type.
+  if (/^\s*data:/.test(body)) {
+    const events = body.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
+    return fromStream(events, req, rate);
+  }
+  let data: { model?: string; choices?: Choice[]; usage?: Usage; error?: { message?: string; code?: number | string } };
   try {
     data = JSON.parse(body);
   } catch {
