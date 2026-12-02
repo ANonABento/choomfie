@@ -164,6 +164,18 @@ describe("parseListenAnswer", () => {
     expect(parseListenAnswer("ramen sounds great")).toEqual({ kind: "reply", text: "ramen sounds great" });
   });
 
+  test("gif marker", () => {
+    expect(parseListenAnswer("[gif happy dance]")).toEqual({ kind: "gif", query: "happy dance" });
+    expect(parseListenAnswer("[gif cat] lol")).toEqual({ kind: "reply", text: "lol" });
+  });
+
+  test("the gif option shows up only when GIFs are on", () => {
+    const h = [msg("hi")];
+    expect(listenPrompt(h, { botName: "B", canReply: true, markers: true, gifs: true })).toContain("[gif ");
+    expect(listenPrompt(h, { botName: "B", canReply: true, markers: true })).not.toContain("[gif ");
+    expect(listenPrompt(h, { botName: "B", canReply: true, markers: false, gifs: true })).toContain("send_gif");
+  });
+
   test("a marker with text after it is a reply", () => {
     expect(parseListenAnswer("[react 😂] that's hilarious")).toEqual({ kind: "reply", text: "that's hilarious" });
     expect(parseListenAnswer("[skip] actually, try the place on 5th")).toEqual({ kind: "reply", text: "actually, try the place on 5th" });

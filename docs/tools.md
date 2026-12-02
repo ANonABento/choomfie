@@ -10,7 +10,7 @@ See [CLAUDE.md](../CLAUDE.md) for the architecture these run inside.
 
 Tool lists are dynamic: the supervisor always exposes `restart`, the worker exposes 35 core tools (36 when `pipelines` is configured), and enabled plugins add their own. With all shipped plugins enabled (voice 3, browser 7, tutor 19, socials 33 = 62), Choomfie exposes 98 MCP tools total (99 with pipelines): 97 worker tools plus the supervisor-owned `restart` tool.
 
-Core Discord: reply (with embeds), react, edit_message, fetch_messages, search_messages, create_thread, create_poll, pin_message, unpin_message
+Core Discord: reply (with embeds), react, send_gif (KLIPY search, off without `KLIPY_API_KEY`), edit_message, fetch_messages, search_messages, create_thread, create_poll, pin_message, unpin_message
 Core Memory: save_memory, search_memory, list_memories, delete_memory, save_conversation_summary, memory_stats
 Core Personas: switch_persona, save_persona, list_personas, delete_persona
 Core Reminders: set_reminder, list_reminders, cancel_reminder, snooze_reminder, ack_reminder

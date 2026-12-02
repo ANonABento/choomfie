@@ -14,6 +14,7 @@
 import { CLAUDE_BRAIN, getBrain } from "@choomfie/shared";
 import { inConversation, NO_MENTIONS, parentChannelId, postBrainReply, resolveBrainId, type SendableChannel } from "./brain-router.ts";
 import { forwardToClaude } from "./inbound.ts";
+import { gifKey, gifMessage, searchGif } from "./gif.ts";
 import { Listener, listenPrompt, parseListenAnswer, type HeardMessage } from "./listen.ts";
 import type { AppContext } from "./types.ts";
 
@@ -60,14 +61,14 @@ export async function runListenTurn(ctx: AppContext, channelId: string, history:
   };
 
   if (brainId === CLAUDE_BRAIN) {
-    const prompt = listenPrompt(history, { botName: botName(ctx), canReply, markers: false });
+    const prompt = listenPrompt(history, { botName: botName(ctx), canReply, markers: false, gifs: !!gifKey() });
     await forwardToClaude(ctx, prompt, meta, "always-on");
     return;
   }
 
   const brain = getBrain(brainId);
   if (!brain) return;
-  const prompt = listenPrompt(history, { botName: botName(ctx), canReply, markers: true });
+  const prompt = listenPrompt(history, { botName: botName(ctx), canReply, markers: true, gifs: !!gifKey() });
   await inConversation(channelId, async () => {
     const reply = await brain.send({ chatKey: channelId, content: prompt, meta, filePaths: [] }, ctx);
     const answer = parseListenAnswer(reply.text);
@@ -80,6 +81,14 @@ export async function runListenTurn(ctx: AppContext, channelId: string, history:
       return;
     }
     if (!canReply) return;
+    if (answer.kind === "gif") {
+      const url = await searchGif(answer.query, { who: channelId }).catch((e: unknown) => {
+        console.error(`[listen] GIF search failed: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      });
+      if (url) await (channel as SendableChannel).send({ allowedMentions: NO_MENTIONS, content: gifMessage(url) }).catch(() => {});
+      return;
+    }
     const text = answer.kind === "reply" ? answer.text : "";
     await postBrainReply(channel as SendableChannel, brain.id, channelId, { ...reply, text }, undefined).catch(async () => {
       if (text) await (channel as SendableChannel).send({ allowedMentions: NO_MENTIONS, content: text.slice(0, 2000) }).catch(() => {});

@@ -211,7 +211,7 @@ function clock(at: number): string {
  * What the brain reads: the conversation, who is who, and how to answer.
  * Message ids let Claude's `react` / `reply` tools point at one.
  */
-export function listenPrompt(history: HeardMessage[], opts: { botName: string; canReply: boolean; markers: boolean }): string {
+export function listenPrompt(history: HeardMessage[], opts: { botName: string; canReply: boolean; markers: boolean; gifs?: boolean }): string {
   const lines = history.map((m) => {
     const who = m.bot ? `${opts.botName} (you)` : `${m.author}${m.owner ? " [owner]" : m.trusted ? "" : " [guest]"}`;
     return `[${clock(m.at)}] (${m.id}) ${who}: ${m.text.replace(/\n+/g, " ")}`;
@@ -221,10 +221,11 @@ export function listenPrompt(history: HeardMessage[], opts: { botName: string; c
         "Answer with exactly one of:",
         "- your reply, as plain text (short, like a person in a group chat);",
         "- `[react <one emoji>]` to react to the last message;",
+        ...(opts.gifs ? ["- `[gif <two to four search words>]` to answer with a GIF (sparingly — counts as a reply);"] : []),
         "- `[skip]` to stay quiet.",
       ]
     : [
-        "Reply with the `reply` tool, react with the `react` tool (on the message id in brackets), or end with no text to stay quiet.",
+        `Reply with the \`reply\` tool, react with the \`react\` tool (on the message id in brackets)${opts.gifs ? ", send a GIF with `send_gif` (sparingly — counts as a reply)" : ""}, or end with no text to stay quiet.`,
       ];
   return [
     "You're following this group chat without being addressed (always-on mode). Most of the time the right answer is to stay quiet.",
@@ -241,7 +242,7 @@ export function listenPrompt(history: HeardMessage[], opts: { botName: string; c
     .join("\n");
 }
 
-export type ListenAnswer = { kind: "skip" } | { kind: "react"; emoji: string } | { kind: "reply"; text: string };
+export type ListenAnswer = { kind: "skip" } | { kind: "react"; emoji: string } | { kind: "gif"; query: string } | { kind: "reply"; text: string };
 
 /** A brain's answer to `listenPrompt` with markers. Anything unmarked is a reply; empty is a skip. */
 export function parseListenAnswer(raw: string): ListenAnswer {
@@ -249,7 +250,9 @@ export function parseListenAnswer(raw: string): ListenAnswer {
   if (!text || /^\[?\s*skip\s*\]?\.?$/i.test(text)) return { kind: "skip" };
   const react = text.match(/^\[react\s+([^\]\s]+)\s*\]$/i);
   if (react) return { kind: "react", emoji: react[1] };
+  const gif = text.match(/^\[gif\s+([^\]]+)\]$/i);
+  if (gif) return { kind: "gif", query: gif[1].trim() };
   // A marker followed by text: the brain did both; the text wins.
-  const stripped = text.replace(/^\[(skip|react\s+[^\]]*)\]\s*/i, "").trim();
+  const stripped = text.replace(/^\[(skip|react\s+[^\]]*|gif\s+[^\]]*)\]\s*/i, "").trim();
   return stripped ? { kind: "reply", text: stripped } : { kind: "skip" };
 }
