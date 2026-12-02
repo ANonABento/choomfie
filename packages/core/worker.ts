@@ -7,6 +7,7 @@
  * Communicates with supervisor via IPC messages (see lib/ipc-types.ts).
  */
 
+import { stopListener } from "./lib/listen-dispatch.ts";
 import { createContext } from "./lib/context.ts";
 import { loadPlugins } from "./lib/plugins.ts";
 import { createDiscordClient } from "./lib/discord.ts";
@@ -169,6 +170,7 @@ async function shutdown() {
   ctx.birthdayScheduler.destroy();
   destroyTyping();
   stopPipelines();
+  stopListener();
   // Before Discord goes away: unanswered "thinking…" replies would otherwise hang.
   await settleAllRelays();
   await destroyPlugins(ctx.plugins);

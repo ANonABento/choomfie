@@ -33,6 +33,8 @@ import { installBrainAsker } from "./delegate.ts";
 import { isOwnThread, openThread, wantsThread } from "./chats/auto-thread.ts";
 import { replyExcerpt, replyPrompt, repliesToLatest } from "./ask-relay.ts";
 import { recordThreadFiles } from "./pipelines/thread-files.ts";
+import { getListener } from "./listen-dispatch.ts";
+import type { HeardMessage } from "./listen.ts";
 import {
   dispatchPluginMessage,
   initializePlugins,
@@ -48,6 +50,24 @@ const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
 
 function notifyMcp(ctx: AppContext, message: NotificationMessage): void {
   (ctx.mcp as McpTransport).notification?.(message);
+}
+
+/** A Discord message as the always-on listener keeps it: text with mentions as names, attachments noted. */
+function heardMessage(ctx: AppContext, message: Message, selfId: string): HeardMessage {
+  const own = message.author.id === selfId;
+  let text = message.content.replace(/<@!?(\d+)>/g, (_, id: string) => `@${message.mentions.users.get(id)?.username ?? "someone"}`);
+  if (message.attachments.size) text += ` [${message.attachments.size} attachment${message.attachments.size > 1 ? "s" : ""}]`;
+  if (message.stickers.size) text += ` [sticker: ${[...message.stickers.values()].map((s) => s.name).join(", ")}]`;
+  return {
+    id: message.id,
+    authorId: message.author.id,
+    author: message.member?.displayName ?? message.author.username,
+    trusted: !own && isAllowed(ctx, message.author.id),
+    owner: !own && isOwner(ctx, message.author.id),
+    bot: own,
+    text: text.trim() || "(no text)",
+    at: message.createdTimestamp,
+  };
 }
 
 function generatePairingCode(): string {
@@ -180,10 +200,24 @@ export function createDiscordClient(ctx: AppContext): Client {
   });
 
   discord.on(Events.MessageCreate, async (message: Message) => {
-    if (message.author.bot) return;
+    // Always-on channels (/listen) hear every message, the bot's own included.
+    const selfId = discord.user!.id;
+    const listening = !!message.guild && !!ctx.config.getListen(message.channelId);
+    if (message.author.bot) {
+      if (listening && message.author.id === selfId) getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId));
+      return;
+    }
 
     // Plugin message hooks (run before default handler)
     await dispatchPluginMessage(ctx.plugins, message, ctx);
+
+    // Not addressed: the listener judges it with the rest at the next pause.
+    // Addressed (@mention or a reply): answered the normal way, inline.
+    if (listening) {
+      const addressed = message.mentions.has(selfId) || message.mentions.repliedUser?.id === selfId;
+      getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId), { addressed });
+      if (!addressed) return;
+    }
 
     const userId = message.author.id;
     const isDM = !message.guild;
@@ -233,7 +267,7 @@ export function createDiscordClient(ctx: AppContext): Client {
     const botId = discord.user!.id;
     const ownThread = isOwnThread(message.channel as never, botId);
     // An @mention in a text channel moves the conversation into a new thread.
-    const threadIt = wantsThread(message, botId, ctx.config.getAutoThread(message.channelId));
+    const threadIt = !listening && wantsThread(message, botId, ctx.config.getAutoThread(message.channelId));
     // The message this one replies to (a forward points at another channel, so skip it).
     const ref = message.reference;
     const repliedTo =

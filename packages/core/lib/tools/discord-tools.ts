@@ -18,6 +18,7 @@ import { onReplySent } from "../typing.ts";
 import { refreshChannel } from "../conversation.ts";
 import { ASK_ONLY_REPLY, getAskRelay, isAskChatId } from "../ask-relay.ts";
 import { chunkForDiscord } from "../brain-router.ts";
+import { gifKey, gifMessage, searchGif } from "../gif.ts";
 
 /**
  * Allowed prefixes for files attached via the reply tool.
@@ -304,6 +305,32 @@ const tools: ToolDef[] = [
       );
       await msg.react(args.emoji as string);
       return text("reacted");
+    },
+  },
+  {
+    definition: {
+      name: "send_gif",
+      description: "Post a GIF found by a short search (KLIPY). Needs KLIPY_API_KEY.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          chat_id: { type: "string" },
+          query: { type: "string", description: "Two to four search words" },
+        },
+        required: ["chat_id", "query"],
+      },
+    },
+    handler: async (args, ctx) => {
+      if (!gifKey()) return err("GIFs are off: no KLIPY_API_KEY in the data dir's .env");
+      const channel = await ctx.discord.channels.fetch(args.chat_id as string);
+      if (!channel?.isTextBased() || !("send" in channel)) return err("Channel not found");
+      const url = await searchGif(String(args.query ?? ""), { who: args.chat_id as string }).catch((e: unknown) => {
+        throw new Error(`GIF search failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
+      if (!url) return err(`No GIF found for "${args.query}"`);
+      await (channel as TextChannel).send({ content: gifMessage(url), allowedMentions: { parse: [] } });
+      onReplySent(args.chat_id as string);
+      return text("sent");
     },
   },
   {
