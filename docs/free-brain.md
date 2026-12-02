@@ -62,7 +62,7 @@ None of these needs a card. Limits change without notice: `bun run apibrain keys
 | Groq | console.groq.com/keys | ~30 RPM, ~1,000 RPD per model | Shared with the voice plugin |
 | Gemini | aistudio.google.com/apikey | Flash, Flash-Lite, Gemma; limits in AI Studio | Unpaid prompts may train Google's models; not for users in the EEA, UK or Switzerland; 18+; quota per project |
 | OpenRouter | openrouter.ai/keys | `:free` models, 20 RPM, 50 RPD (1,000 after $10 of lifetime credit) | Free endpoints may log prompts |
-| Cerebras | cloud.cerebras.ai | fast, ~30 RPM | Short context on the free tier |
+| Cerebras | cloud.cerebras.ai | fast, ~30 RPM | New accounts: a one-time $5 credit and a card on file (Sep 2026); kept for existing keys |
 | Mistral | console.mistral.ai/api-keys | every Mistral model on the Experiment plan | Phone check; prompts may train |
 | NVIDIA NIM | build.nvidia.com | ~40 RPM | Trial terms forbid production use: keep it to yourself (`brainAccess: owner`) |
 | SambaNova | cloud.sambanova.ai/apis | ~20 RPD per model, but new accounts get 402 "payment method required" | Benched for a week while it says so |

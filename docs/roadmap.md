@@ -257,7 +257,7 @@ Decided Dec 1: **no fallback to Claude** when every free provider is out — fai
 - [x] An ACP driver for harnesses (streamed progress, Allow/Deny cards, session/load)
 - [x] Media and site groundwork: a `media` bucket, out-of-quota as a cooldown until reset (web brains and harnesses), account hygiene — see brains-plan stage 2b
 - [ ] More members, ranked in brains-plan: ~~Gemini web~~ (done; Deep Research, music/video, Task mode left), Hugging Face (Inference Providers API; Spaces as tool members), ChatGPT, Meta AI / Muse Spark, Perplexity, Claude.ai, DeepSeek, Grok (spare account; its policy forbids bots today), then the rest
-- [ ] Compare against other free-LLM lists and router projects (brains-plan stage 7)
+- [x] Compare against other free-LLM lists and router projects (brains-plan stage 7, Dec 1): candidates Ollama Cloud, Agnes AI
 - [x] Multi-profile web brains — several logged-in profiles per site (`login --profile N`), quota moves work to the next. Not done: a sticky proxy per profile
 - [ ] Always-on / ambient mode — opt-in per channel: debounce bursts, reply / react / ignore gate (rules first), per-channel reply caps
 - [x] Classifier from evidence: labelled set + `apibrain eval`; pipeline rules → local embeddings → zero-shot (97%, 37% fewer calls). Jev-style classifier dropped (see brains-plan stage 5). Left: accuracy on real chats
