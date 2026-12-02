@@ -34,7 +34,7 @@
 - [x] `/choomfie:status` — config overview skill
 - [x] `search_messages` — search by user, keyword, with pagination
 - [x] Mention/reply trigger — only responds when @mentioned or replied to
-- [x] Conversation mode — channel-wide engagement with 2 min idle timeout after @mention
+- [x] ~~Conversation mode — channel-wide engagement with idle timeout after @mention~~ (replaced by always-on, Dec 2026)
 - [x] Rate limiting — configurable per-user cooldown
 - [x] @mention stripping from forwarded messages
 - [x] Installer script (`install.sh`) + `choomfie` launcher command
@@ -235,7 +235,7 @@
 4. [x] **Local tools allowlist** (Dec 1) — on top of the look-only set (status, read-only `git`/`gh`), a repo's own checks run without a Run card: tests, lint, type-check (`bun test`, `bun run lint`, `npx tsc --noEmit`, `cargo test`, `pytest`, `make check`, …), with a 5-minute limit and the end of the output kept. `--fix`, snapshot updates, installs and builds still ask. A sandbox only if this proves too narrow.
 5. [ ] **Google through a brain that has it** — *parked Dec 1.* Web brains stay on spare accounts (the owner's call: driving a main Google account is too risky), so tagging `gemini-web` with `calendar`/`email` would act on the spare's calendar and mail. Not needed day to day. If it is later: claude.ai connectors for Claude, or a separate profile on a chosen account, tagged on its own.
 6. [ ] **Scheduled actions** — a repeating schedule that sends a prompt to a brain (reminders already repeat). A daily digest is one of these. Build when there's a first real use.
-7. [~] **Always-on mode** — the bot follows a channel without being @mentioned: reply, react, send a GIF, or stay quiet. Dec 1: `/brain status listen:quiet|normal|chatty` — the channel's own brain judges after each pause (decided: no separate judge model), everyone's messages as context with guests marked, hourly look/reply caps, "shush". GIFs via KLIPY (Discord's own GIF provider since Tenor's API closed June 30, 2026), on once `KLIPY_API_KEY` is set. Left: the key and KLIPY's written OK for server-side use, then tune on real chats.
+7. [~] **Always-on mode** — `/listen on|off|status` (Dec 2): the channel's own brain looks when the chat settles (4 s quiet, waits for typing up to 20 s, 8-message burst, 2 s when named) and replies, reacts, posts a GIF (KLIPY) or stays quiet; reads only what's new plus 3 for overlap; hourly caps, shush. Replaced the 5-minute Claude-only conversation mode. Left: KLIPY's written OK for server-side use, then tune on real chats.
 8. [ ] **More members + comparing free-model lists**, as one step (feeds from 2's weekly list read).
 
 Decided Dec 1: **no fallback to Claude** when every free provider is out — fail hard and say so. **Memory paused** after context step 2 (the store and retrieval are built; nothing writes or reads it yet). Gemini gaps (Deep Research, music/video) later.
@@ -259,7 +259,7 @@ Decided Dec 1: **no fallback to Claude** when every free provider is out — fai
 - [ ] More members, ranked in brains-plan: ~~Gemini web~~ (done; Deep Research, music/video, Task mode left), Hugging Face (Inference Providers API; Spaces as tool members), ChatGPT, Meta AI / Muse Spark, Perplexity, Claude.ai, DeepSeek, Grok (spare account; its policy forbids bots today), then the rest
 - [x] Compare against other free-LLM lists and router projects (brains-plan stage 7, Dec 1): candidates Ollama Cloud, Agnes AI
 - [x] Multi-profile web brains — several logged-in profiles per site (`login --profile N`), quota moves work to the next. Not done: a sticky proxy per profile
-- [x] Always-on / ambient mode — opt-in per channel (`/brain … listen:`): debounce bursts, reply / react / skip by the channel's brain, per-channel caps, shush. GIFs left
+- [x] Always-on / ambient mode — `/listen`: activity-based looks (typing, bursts, named), reply / react / GIF / skip by the channel's brain, per-channel caps, shush
 - [x] Classifier from evidence: labelled set + `apibrain eval`; pipeline rules → local embeddings → zero-shot (97%, 37% fewer calls). Jev-style classifier dropped (see brains-plan stage 5). Left: accuracy on real chats
 - [x] `webbrain sites` / `setup` (login state per site); Waymond reports a signed-out profile instead of "layout changed"
 - [x] Reinvestigate model probing: transient failures saved as `pending` (6h), wider non-chat filter. Left: lazy probing, ranking benchmark — see brains-plan stage 6

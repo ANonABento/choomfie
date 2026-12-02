@@ -119,7 +119,6 @@ export interface Config {
   activePersona: string;
   personas: Record<string, Persona>;
   rateLimitMs: number;
-  convoTimeoutMs: number;
   autoSummarize: boolean;
   plugins: string[];
   voice: VoiceConfig;
@@ -192,7 +191,6 @@ const DEFAULT_CONFIG: Config = {
     },
   },
   rateLimitMs: 5000,
-  convoTimeoutMs: 5 * 60 * 1000, // 5 min
   autoSummarize: true,
   plugins: [],
   voice: { stt: "auto", tts: "auto", ttsSpeed: 0.7 },
@@ -208,7 +206,8 @@ const DEFAULT_CONFIG: Config = {
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const DEFAULT_EFFORT = "medium";
 
-const REMOVED_CONFIG_KEYS = ["openaiEndpoint"] as const;
+// convoTimeoutMs: the 5-minute follow-up after an @mention, replaced by always-on (/listen), Dec 2026.
+const REMOVED_CONFIG_KEYS = ["openaiEndpoint", "convoTimeoutMs"] as const;
 
 function mergeConfig(saved: Partial<Config>): Config {
   const savedPersonas =
@@ -361,15 +360,6 @@ export class ConfigManager {
 
   setRateLimitMs(ms: number) {
     this.config.rateLimitMs = ms;
-    this.save();
-  }
-
-  getConvoTimeoutMs(): number {
-    return this.config.convoTimeoutMs || 5 * 60 * 1000;
-  }
-
-  setConvoTimeoutMs(ms: number) {
-    this.config.convoTimeoutMs = ms;
     this.save();
   }
 

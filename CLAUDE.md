@@ -177,8 +177,8 @@ Shapes and constraints that don't announce themselves. Getting one wrong compile
 - Attachments downloaded to `…/choomfie-inline/inbox/` (`file_path` = first, `file_paths` = all, semicolon-separated)
 - GitHub integration shells out to `gh` via `lib/handlers/github.ts` (15s timeout)
 - Servers: only responds when @mentioned or replied to; an @mention in a text channel opens a thread (auto-thread, `/brain status threads:false` to opt out), and in its own threads it answers everything. DMs: always responds. @mentions stripped before forwarding
-- Rate limit + conversation timeout configurable in config.json (`rateLimitMs` default 5s per user — the owner is exempt, others get a ⏳ — `convoTimeoutMs` default 5 min)
-- Typing indicator: state machine in `lib/typing.ts`. `keep_typing: true` on `reply` holds it between multi-message workflows. Safety timeout 2 min; skipped for conversation_mode
+- Rate limit configurable in config.json (`rateLimitMs` default 5s per user — the owner is exempt, others get a ⏳). Always-on per channel with `/listen` (docs/commands.md)
+- Typing indicator: state machine in `lib/typing.ts`. `keep_typing: true` on `reply` holds it between multi-message workflows. Safety timeout 2 min; not shown for always-on looks
 - Allowlist loaded at startup from access.json; `allow_user`/`remove_user` update in-memory + persist (no restart). Manual file edits require a restart
 - Personas stored in config.json, switchable from Discord (auto-restarts worker)
 - `search_messages` paginates up to 1000 messages for user/keyword filtering

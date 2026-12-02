@@ -56,7 +56,6 @@ export interface AppContext extends PluginContext {
     byUser: Map<string, number>;
   };
   startedAt: number | null;
-  activeChannels: Map<string, number>;
   lastMessageTime: Map<string, number>;
   DATA_DIR: string;
   accessPath: string;

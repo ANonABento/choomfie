@@ -21,7 +21,7 @@ describe("slash command set", () => {
   // Other test files register throwaway commands in the same shared registry,
   // so pin what must exist and what must be gone rather than the exact list.
   const EXPECTED = [
-    "access", "brain", "check", "choomfie", "clear", "compact", "config", "github", "help", "memory",
+    "access", "brain", "check", "choomfie", "clear", "compact", "config", "github", "help", "listen", "memory",
     "model", "persona", "plugins", "remind", "restart", "status", "stop", "usage", "voice",
   ];
   const REMOVED = ["reminders", "cancel", "savememory", "newpersona", "allow", "revoke"];
@@ -30,7 +30,7 @@ describe("slash command set", () => {
     const names = new Set(slash().map((c) => c.name));
     for (const n of EXPECTED) expect(names.has(n)).toBe(true);
     for (const n of REMOVED) expect(names.has(n)).toBe(false);
-    expect(EXPECTED).toHaveLength(19);
+    expect(EXPECTED).toHaveLength(20);
   });
 
   test("merged commands expose their verbs as subcommands", () => {

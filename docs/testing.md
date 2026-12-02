@@ -24,7 +24,7 @@ Full integration tests that spawn the actual server and verify real behavior. Th
 - Reminders fire at correct times
 - Memory CRUD operations persist to SQLite
 - Rate limiting blocks rapid messages
-- Conversation mode activates/deactivates on timeout
+- Always-on timing: settle, typing, burst, named, caps, shush (`listen.test.ts`)
 - Plugin lifecycle (load → init → destroy)
 
 **Test Discord setup:**

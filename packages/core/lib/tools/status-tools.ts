@@ -29,7 +29,6 @@ export const statusTools: ToolDef[] = [
       const personaKey = ctx.config.getActivePersonaKey();
       const allPersonas = ctx.config.listPersonas();
       const botUser = ctx.discord.user;
-      const convoTimeout = ctx.config.getConvoTimeoutMs();
 
       // Uptime
       const uptimeStr = ctx.startedAt
@@ -39,16 +38,8 @@ export const statusTools: ToolDef[] = [
         ? new Date(ctx.startedAt).toISOString()
         : "n/a";
 
-      // Active channels
-      const now = Date.now();
-      const activeChans: string[] = [];
-      for (const [id, ts] of ctx.activeChannels) {
-        if (now - ts <= convoTimeout) {
-          activeChans.push(
-            `<#${id}> (active ${formatUptime(now - ts)} ago)`
-          );
-        }
-      }
+      // Always-on channels (/listen)
+      const activeChans = ctx.config.listenChannelIds().map((id) => `<#${id}> (${ctx.config.getListen(id)})`);
 
       // Top users by message count
       const topUsers = [...ctx.messageStats.byUser.entries()]
@@ -95,16 +86,10 @@ export const statusTools: ToolDef[] = [
         `  Sent: ${ctx.messageStats.sent}`,
         topUsers ? `  Top users: ${topUsers}` : null,
         "",
-        "## Active Channels",
+        "## Always-on Channels (/listen)",
         activeChans.length > 0
           ? activeChans.map((c) => `  ${c}`).join("\n")
-          : "  None (no active conversations)",
-        "",
-        "## Conversation Mode",
-        `  Trigger: @mention or reply to bot activates channel`,
-        `  Idle timeout: ${convoTimeout / 1000}s (${convoTimeout / 60000} min)`,
-        `  Behavior: responds to all users in channel while active`,
-        `  DMs: always active (no timeout)`,
+          : "  None — servers: @mentions and replies only; DMs: every message",
         "",
         "## Model & Engine",
         `  Model: ${ctx.config.getModel() ?? "Claude Code default"}${daemon?.model ? ` (session running: ${daemon.model})` : ""}`,
