@@ -157,7 +157,7 @@ message → a member mode, or a web member holding the chat?  → that member (l
 
   **Silence vs slowness:** answers are asked as a stream, so the client can tell a dead connection from a slow model. 45 s with nothing at all (before the first word, or between words) ends the call as a timeout and the next model is tried; a model that keeps writing may take up to the 120 s limit. (Before Dec 2026 one call waited the full 120 s on a silent Gemini.) An always-on look gives each model 20 s in all. A provider that ignores `stream` is read in one piece; one that refuses it is asked again without and remembered until restart. Streams that don't report usage get an estimate (characters / 4) so token quotas still count.
 
-  If nothing answers, the reply says when to try again.
+  If nothing answers, the reply says when to try again, or suggests `/brain claude`.
 
   A member that holds the chat and runs out of quota doesn't get a Retry button (it won't help): the reply says when it's back and offers **Hand this to …** for another member that does the same kind of work (OpenCode when Antigravity is out), plus **Answer with another model**.
 
