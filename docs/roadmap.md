@@ -230,7 +230,7 @@
 ## Next (order set Dec 1)
 
 1. [x] **`/usage` for every brain** (Dec 1) — the brain here first, then every connected brain, one bar per account: Claude's windows, each free provider's requests today vs its limit and reset, web-brain accounts that are out and until when, harness quotas.
-2. [ ] **Find models without spending requests** — what exists from each provider's `/models` (new ones appear, retired ones drop, automatically); what's free from the listing's own fields plus a maintained public list, re-read weekly; whether it answers learned from the first real call, not a "say ok" probe (250 of 329 logged calls were probes).
+2. [x] **Find models without spending requests** (Dec 1; the public-list cross-check moved to 8) — what exists from each provider's `/models` (new ones appear, retired ones drop, automatically); what's free from the listing's own fields plus a maintained public list, re-read weekly; whether it answers learned from the first real call, not a "say ok" probe (250 of 329 logged calls were probes).
 3. [ ] **Automatic review and hand-off** — a tool agents call to send work off ("review this plan", "this failed, pass it on"); plans reviewed before tasks run, tasks checked against `plan.md`. **Discuss the rules with the owner before building** (which brains may receive automatic hand-offs, when it triggers).
 4. [ ] **Local tools allowlist** — `git` / `gh` read commands and the repo's own checks run without a Run card; everything else keeps it. A sandbox only if the allowlist proves too narrow.
 5. [ ] **Google through a brain that has it** — capability tags (`calendar`, `email`, `drive`) on `gemini-web` (signed in to Google, with its apps built in); "add an event" is a `delegate`. No Google login of our own.

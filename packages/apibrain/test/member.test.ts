@@ -311,3 +311,19 @@ describe("usage for /usage", () => {
     expect(m.usageGroup().accounts).toEqual([{ name: "no key", state: "off" }]);
   });
 });
+
+describe("model list refresh", () => {
+  test("a model that joins or leaves the list is logged; nothing is sent to the models themselves", async () => {
+    let listed = ["alpha-1", "beta-1"];
+    const f = fakeFetch(() => new Response(JSON.stringify({ data: listed.map((id) => ({ id })) }), { headers: { "content-type": "application/json" } }));
+    const written: unknown[] = [];
+    const log = { write: (e: unknown) => written.push(e) } as unknown as import("../calllog.ts").CallLog;
+    const m = new ApiMember(spec, { env: { ACME_API_KEY: "k" }, health: new Health(), quota: new Quota(), fetch: f, log });
+    await m.refreshCatalog(true);
+    expect(written).toEqual([]); // the first list is a baseline, not news
+    listed = ["alpha-1", "gamma-1"];
+    await m.refreshCatalog(true);
+    expect(written).toMatchObject([{ type: "catalog", provider: "acme", added: ["gamma-1"], removed: ["beta-1"] }]);
+    expect(f.calls.every((c) => c.url.endsWith("/models"))).toBe(true);
+  });
+});

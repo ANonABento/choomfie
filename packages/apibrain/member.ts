@@ -388,8 +388,19 @@ export class ApiMember {
     if (!this.configured || this.spec.listsModels === false) return;
     if (!force && this.catalog.known && !this.catalog.stale(CATALOG_MAX_AGE_MS)) return;
     const key = this.keys.keys[0];
+    const ids = () => new Set(this.catalog.candidates(this.spec, this.deps.overrides?.models).map((m) => m.id));
+    const before = this.catalog.known ? ids() : null;
     try {
       this.catalog.set(await listModels(this.baseURL!, key.value || undefined, this.spec.headers, this.fetchImpl, 15_000, this.spec.modelsURL));
+      if (before) {
+        const after = ids();
+        const added = [...after].filter((m) => !before.has(m));
+        const removed = [...before].filter((m) => !after.has(m));
+        if (added.length || removed.length) {
+          console.error(`[apibrain] ${this.label} models:${added.length ? ` new ${added.join(", ")}` : ""}${removed.length ? ` · gone ${removed.join(", ")}` : ""}`);
+          this.deps.log?.write({ type: "catalog", at: nowIso(), provider: this.id, added, removed });
+        }
+      }
       const models = this.models();
       if (!models.length) console.error(`[apibrain] ${this.label}: none of its models are listed or free right now`);
     } catch (e) {
