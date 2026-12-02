@@ -5,7 +5,7 @@
  * here without core knowing what it is.
  */
 
-import { CLAUDE_BRAIN, getBrain, listBrainIds, type Brain } from "@choomfie/shared";
+import type { Brain } from "@choomfie/shared";
 
 const FIELD_MAX = 1024;
 
@@ -17,21 +17,6 @@ export async function brainStatus(brain: Brain): Promise<string[]> {
   } catch (e) {
     return [`⚠️ ${brain.label} couldn't report: ${e instanceof Error ? e.message : String(e)}`];
   }
-}
-
-/**
- * Usage of the API brains. `free` lists every provider it routes to, so when
- * it's loaded it speaks for all of them; otherwise each brain with a status does.
- */
-export async function apiBrainsUsage(): Promise<string[]> {
-  const free = getBrain("free");
-  if (free) return brainStatus(free);
-  const out: string[] = [];
-  for (const id of listBrainIds()) {
-    const b = getBrain(id);
-    if (b && id !== CLAUDE_BRAIN) out.push(...(await brainStatus(b)));
-  }
-  return out;
 }
 
 /** Lines joined to fit one embed field. */

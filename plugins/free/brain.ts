@@ -644,6 +644,11 @@ export function createFreeBrain(deps: FreeBrainDeps, ctx: PluginContext): Brain 
       return (done ? "Summarized the older half of this chat; the rest stays word for word." : "Too short to compact yet.") + note;
     },
 
+    // Its own accounts only: the API providers it calls. Waymond, Gemini and the harnesses report themselves.
+    async usage() {
+      return [...members.values()].filter((m) => m.configured).map((m) => m.usageGroup());
+    },
+
     async status() {
       const lines = [
         `**Free brain** — ${config.strategy === "smart" ? `smart routing, ${config.classifier.embeddings ? "embeddings + " : ""}${config.classifier.type} classifier` : "priority order"}${config.footer ? " · route footer on" : ""}`,

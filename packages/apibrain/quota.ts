@@ -127,6 +127,22 @@ export class Quota {
     return { requests, tokens };
   }
 
+  /** Today's counts for every unit under a prefix (`groq#1` → the key itself and `groq#1:<model>` units). */
+  unitsToday(prefix: string): { unit: string; requests: number; tokens: number }[] {
+    return [...this.counters.keys()]
+      .filter((u) => u === prefix || u.startsWith(`${prefix}:`))
+      .map((unit) => {
+        const c = this.counter(unit);
+        return { unit, requests: c.requestsToday, tokens: c.tokensToday };
+      });
+  }
+
+  /** When this unit's day starts over (midnight in its provider's zone), ms since epoch. */
+  resetsAt(unit: string): number {
+    const now = this.now();
+    return now + msToMidnight(now, this.zoneOf(unit));
+  }
+
   /** Write pending counts now (shutdown). */
   flush(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);

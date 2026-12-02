@@ -18,6 +18,7 @@ import {
   parseResetAt,
   pushBrainReply,
   QuotaReachedError,
+  isQuotaReached,
   statusLine,
   type Brain,
   type BrainFile,
@@ -133,6 +134,22 @@ export function createHarnessBrain(spec: HarnessSpec, ctx: PluginContext, deps: 
     const dir = join(ctx.DATA_DIR, "harness", spec.id, chatId);
     mkdirSync(join(dir, ATTACHED), { recursive: true });
     return dir;
+  };
+
+  /** For `/usage`: when its quota is back (the CLI said it's out), and runs started today (since this worker started). */
+  let outUntil = 0;
+  let today = { day: new Date().toDateString(), runs: 0 };
+  const counted = async (message: BrainMessage) => {
+    const day = new Date().toDateString();
+    if (today.day !== day) today = { day, runs: 0 };
+    today.runs++;
+    try {
+      return await turn(message);
+    } catch (e) {
+      // No reset time said: assume a day, the shortest of the CLIs' windows.
+      if (isQuotaReached(e)) outUntil = e.resetAt ?? Date.now() + 24 * 3_600_000;
+      throw e;
+    }
   };
 
   async function turn(message: BrainMessage) {
@@ -252,7 +269,19 @@ export function createHarnessBrain(spec: HarnessSpec, ctx: PluginContext, deps: 
     capabilities: spec.capabilities ?? ["local"],
     modes: spec.modes,
     defaultMode: spec.defaultMode,
-    send: (message) => serial(message.chatKey, () => turn(message)),
+    send: (message) => serial(message.chatKey, () => counted(message)),
+    async usage() {
+      const now = Date.now();
+      const out = outUntil > now;
+      return [
+        {
+          id: `harness:${spec.id}`,
+          label: spec.label,
+          accounts: [{ name: "CLI login", state: out ? "out" : "ready", ...(out ? { until: outUntil } : {}), meters: [{ label: "runs today", used: today.day === new Date().toDateString() ? today.runs : 0 }] }],
+          note: "its quota is the CLI's own; known only once it says it's out",
+        },
+      ];
+    },
     async reset(chatKey) {
       chats.start(chatKey, spec.id);
     },

@@ -279,3 +279,35 @@ describe("evidence and context", () => {
     expect(JSON.stringify(sent[1])).toContain("Summary of the conversation");
   });
 });
+
+describe("usage for /usage", () => {
+  test("one account per key: today's requests against the daily limit, out when spent, cooling when benched", () => {
+    const { m, quota, health } = member(() => ok("hi"), { ACME_API_KEY: "k1", ACME_API_KEY_2: "k2", ACME_API_KEY_3: "k3" }, { limits: { rpd: 2 } });
+    quota.record("acme#1", 5);
+    quota.record("acme#1", 5);
+    quota.record("acme#2", 5);
+    health.cool("acme#3", 60_000, "busy");
+    const g = m.usageGroup();
+    expect(g.id).toBe("api:acme");
+    expect(g.accounts.map((a) => [a.name, a.state, a.meters?.[0].used, a.meters?.[0].limit])).toEqual([
+      ["key 1", "out", 2, 2],
+      ["key 2", "ready", 1, 2],
+      ["key 3", "cooling", 0, 2],
+    ]);
+  });
+
+  test("per-model limits: the busiest model is the meter, and the note says so", () => {
+    const { m, quota } = member(() => ok("hi"), { ACME_API_KEY: "k1" }, { limits: { rpd: 100 }, limitScope: "model" });
+    quota.record("acme#1:big", 1);
+    quota.record("acme#1:big", 1);
+    quota.record("acme#1:small", 1);
+    const g = m.usageGroup();
+    expect(g.accounts[0].meters?.[0]).toMatchObject({ label: "requests today (busiest model)", used: 2, limit: 100 });
+    expect(g.note).toContain("per model");
+  });
+
+  test("no key: a single account that isn't set up", () => {
+    const { m } = member(() => ok("hi"), {});
+    expect(m.usageGroup().accounts).toEqual([{ name: "no key", state: "off" }]);
+  });
+});
