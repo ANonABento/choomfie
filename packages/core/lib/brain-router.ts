@@ -52,17 +52,13 @@ export type RouteDecision =
   /** Hand to a registered brain. */
   | { kind: "brain"; brain: Brain }
   /** Channel is set to a brain that isn't loaded (plugin disabled, crashed). */
-  | { kind: "unavailable"; brainId: string }
-  /** Brain channel, but a conversation-mode message: nobody answers. */
-  | { kind: "ignore" };
+  | { kind: "unavailable"; brainId: string };
 
 export interface RouteInput {
   channelId: string;
   /** Parent channel of a thread, so threads inherit their channel's brain. */
   parentId?: string | null;
   isOwner: boolean;
-  /** Ambient message picked up because the channel is mid-conversation (not a mention/reply/DM). */
-  isConversationMode: boolean;
   access: BrainAccess;
   channelBrain: (channelId: string) => string | undefined;
   /** `defaultBrain` from config: who answers where nothing was set. */
@@ -95,10 +91,6 @@ export function decideRoute(input: RouteInput): RouteDecision {
   // Upstream already required the allowlist; this only narrows further.
   const permitted = input.isOwner || input.access === "allowlist";
   if (!permitted) return { kind: "claude" };
-
-  // Claude reads ambient conversation and chooses to stay quiet. A brain
-  // driver can't, so it only answers messages addressed to it.
-  if (input.isConversationMode) return { kind: "ignore" };
 
   const brain = (input.lookup ?? getBrain)(brainId);
   return brain ? { kind: "brain", brain } : { kind: "unavailable", brainId };

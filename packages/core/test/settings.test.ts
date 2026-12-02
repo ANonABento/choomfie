@@ -201,6 +201,19 @@ describe("model settings", () => {
     expect(onDisk.activePersona).toBe("choomfie");
   });
 
+  test("drops the retired `convoTimeoutMs`; listenChannels round-trips", () => {
+    const dir = mkdtempSync(join(tmpdir(), "choomfie-settings-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ activePersona: "choomfie", convoTimeoutMs: 300000 }));
+    const config = new ConfigManager(dir);
+    expect("convoTimeoutMs" in config.getConfig()).toBe(false);
+    config.setListen("c1", "chatty");
+    expect(new ConfigManager(dir).getListen("c1")).toBe("chatty");
+    expect(new ConfigManager(dir).listenChannelIds()).toEqual(["c1"]);
+    config.setListen("c1", null);
+    expect("listenChannels" in JSON.parse(readFileSync(join(dir, "config.json"), "utf-8"))).toBe(false);
+  });
+
   test("a config with no legacy key is not rewritten on load", () => {
     // The migration write must be a one-shot. Rewriting on every construction
     // would mean every process that reads config (supervisor, worker, scripts)

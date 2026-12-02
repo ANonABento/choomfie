@@ -14,12 +14,7 @@ import { handleInteraction, getCommandDefs } from "./interactions.ts";
 import type { AppContext } from "./types.ts";
 import { saveAccess } from "./context.ts";
 import { onMessageReceived } from "./typing.ts";
-import {
-  isChannelActive,
-  activateChannel,
-  refreshChannel,
-  isRateLimited,
-} from "./conversation.ts";
+import { isRateLimited } from "./conversation.ts";
 import { clearGuildCommands, deployGlobalCommands } from "./command-deploy.ts";
 import { isAllowed, isOwner } from "./access.ts";
 import {
@@ -34,7 +29,7 @@ import { isOwnThread, openThread, wantsThread } from "./chats/auto-thread.ts";
 import { replyExcerpt, replyPrompt, repliesToLatest } from "./ask-relay.ts";
 import { recordThreadFiles } from "./pipelines/thread-files.ts";
 import { getListener } from "./listen-dispatch.ts";
-import type { HeardMessage } from "./listen.ts";
+import { namesBot, type HeardMessage } from "./listen.ts";
 import {
   dispatchPluginMessage,
   initializePlugins,
@@ -96,6 +91,8 @@ export function createDiscordClient(ctx: AppContext): Client {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
+      // Always-on (/listen) waits while someone is typing.
+      GatewayIntentBits.GuildMessageTyping,
       GatewayIntentBits.DirectMessages,
       ...pluginIntents,
     ],
@@ -215,7 +212,13 @@ export function createDiscordClient(ctx: AppContext): Client {
     // Addressed (@mention or a reply): answered the normal way, inline.
     if (listening) {
       const addressed = message.mentions.has(selfId) || message.mentions.repliedUser?.id === selfId;
-      getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId), { addressed });
+      const toOther =
+        !!message.mentions.repliedUser || message.mentions.users.some((u) => u.id !== selfId && u.id !== message.author.id);
+      getListener(ctx).hear(message.channelId, heardMessage(ctx, message, selfId), {
+        addressed,
+        toOther,
+        named: namesBot(message.content, [discord.user!.username, ctx.config.getActivePersona()?.name]),
+      });
       if (!addressed) return;
     }
 
@@ -276,27 +279,8 @@ export function createDiscordClient(ctx: AppContext): Client {
         : null;
     const replyToUserId = repliedTo?.author.id ?? null;
     const isReplyToBot = replyToUserId === botId;
-    if (!isDM && !ownThread) {
-      const isMentioned = message.mentions.has(discord.user!.id);
-      const convoTimeout = ctx.config.getConvoTimeoutMs();
-      const channelActive = isChannelActive(
-        ctx.activeChannels,
-        message.channelId,
-        convoTimeout
-      );
-
-      if (!isMentioned && !isReplyToBot && !channelActive) return;
-
-      // Activate channel on @mention or reply; refresh on ongoing conversation.
-      // Not when the answer goes to a new thread — the channel itself stays quiet.
-      if (threadIt) {
-        // nothing to follow here
-      } else if (isMentioned || isReplyToBot) {
-        activateChannel(ctx.activeChannels, message.channelId);
-      } else if (channelActive) {
-        refreshChannel(ctx.activeChannels, message.channelId);
-      }
-    }
+    // Servers: only an @mention or a reply to the bot (always-on channels were handled above).
+    if (!isDM && !ownThread && !message.mentions.has(botId) && !isReplyToBot) return;
 
     // Only forward messages from allowlisted users
     // (bootstrap mode: accept all if no users allowlisted yet)
@@ -314,8 +298,6 @@ export function createDiscordClient(ctx: AppContext): Client {
     }
 
     // Build metadata
-    const isMentionedHere =
-      !isDM && message.mentions.has(discord.user!.id);
     const meta: Record<string, string> = {
       chat_id: message.channelId,
       message_id: message.id,
@@ -325,16 +307,6 @@ export function createDiscordClient(ctx: AppContext): Client {
       is_dm: message.guild ? "false" : "true",
       role: owner ? "owner" : "user",
     };
-
-    // Mark conversation mode messages
-    if (
-      !isDM &&
-      !ownThread &&
-      !isMentionedHere &&
-      isChannelActive(ctx.activeChannels, message.channelId, ctx.config.getConvoTimeoutMs())
-    ) {
-      meta.conversation_mode = "true";
-    }
 
     // Tag who this message is replying to (helps Claude decide whether to butt in)
     if (replyToUserId) {
@@ -352,20 +324,16 @@ export function createDiscordClient(ctx: AppContext): Client {
       }
     }
 
-    const isConversationMode = meta.conversation_mode === "true";
-
     // Which brain answers here? Claude unless this channel was set otherwise
     // with /brain — and even then only for whoever brainAccess permits.
     const route = decideRoute({
       channelId: message.channelId,
       parentId: parentChannelId(message.channel),
       isOwner: owner,
-      isConversationMode,
       access: ctx.config.getBrainAccess(),
       channelBrain: (id) => ctx.config.getChannelBrain(id),
     defaultBrain: ctx.config.getDefaultBrain(),
     });
-    if (route.kind === "ignore") return;
     if (route.kind === "unavailable") {
       await message
         .reply(`The \`${route.brainId}\` brain isn't loaded right now. \`/brain\` for details, or \`/brain claude\` to switch back.`)
@@ -390,7 +358,7 @@ export function createDiscordClient(ctx: AppContext): Client {
     meta.chat_id = whereId;
 
     // Show typing indicator while the brain processes (state machine in lib/typing.ts)
-    onMessageReceived(whereId, where, isConversationMode);
+    onMessageReceived(whereId, where, false);
 
     // Strip bot @mention from the message so Claude sees clean text
     const cleanContent = message.content
@@ -430,6 +398,12 @@ export function createDiscordClient(ctx: AppContext): Client {
 
     // Forward to Claude Code (MCP notification, or the daemon's file channel).
     await forwardToClaude(ctx, content, meta);
+  });
+
+  // Always-on channels wait while someone types.
+  discord.on(Events.TypingStart, (typing) => {
+    if (!typing.guild || typing.user.bot || !ctx.config.getListen(typing.channel.id)) return;
+    getListener(ctx).typing(typing.channel.id, typing.user.id);
   });
 
   // Handle interactions (buttons, slash commands, modals)

@@ -88,7 +88,6 @@ export async function runAsk(interaction: AskInteraction, ctx: AppContext, input
     channelId: chatKey,
     parentId: parentChannelId(interaction.channel),
     isOwner: owner,
-    isConversationMode: false,
     access: ctx.config.getBrainAccess(),
     channelBrain: (id) => ctx.config.getChannelBrain(id),
     defaultBrain: ctx.config.getDefaultBrain(),

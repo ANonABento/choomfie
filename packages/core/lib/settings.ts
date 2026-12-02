@@ -6,7 +6,7 @@
  * `/config` renders and mutates this list; nothing else needs to know the shape
  * of config.json.
  *
- * Why this exists: `ConfigManager` has had `setRateLimitMs`, `setConvoTimeoutMs`
+ * Why this exists: `ConfigManager` has had `setRateLimitMs`, `setConvoTimeoutMs` (since removed)
  * and `setDaemonConfig` for a long time and **nothing ever called them**. The
  * only way to change a rate limit was to hand-edit config.json and restart,
  * even though CLAUDE.md claimed otherwise. A setter with no caller is not a
@@ -241,16 +241,6 @@ export const SETTINGS: Setting[] = [
     max: 5 * 60_000,
     read: (config) => config.getRateLimitMs(),
     write: (config, ms) => config.setRateLimitMs(ms),
-  }),
-  durationSetting({
-    key: "convoTimeoutMs",
-    description: "How long a channel stays 'in conversation' after a reply",
-    example: "5m",
-    suggestions: ["1m", "5m", "15m", "30m", "1h"],
-    min: 10_000,
-    max: 6 * 3_600_000,
-    read: (config) => config.getConvoTimeoutMs(),
-    write: (config, ms) => config.setConvoTimeoutMs(ms),
   }),
   modelSetting({
     key: "model",

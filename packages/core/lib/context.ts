@@ -88,7 +88,6 @@ export async function createContext(): Promise<{
     pendingPairings: new Map(),
     messageStats: { received: 0, sent: 0, byUser: new Map() },
     startedAt: null,
-    activeChannels: new Map(),
     lastMessageTime: new Map(),
     DATA_DIR,
     accessPath,

@@ -15,7 +15,6 @@ import { tmpdir } from "node:os";
 import type { ToolDef } from "../types.ts";
 import { text, err } from "../types.ts";
 import { onReplySent } from "../typing.ts";
-import { refreshChannel } from "../conversation.ts";
 import { ASK_ONLY_REPLY, getAskRelay, isAskChatId } from "../ask-relay.ts";
 import { chunkForDiscord } from "../brain-router.ts";
 import { gifKey, gifMessage, searchGif } from "../gif.ts";
@@ -268,7 +267,6 @@ const tools: ToolDef[] = [
       ctx.messageStats.sent += leading.length + 1;
 
       // Refresh conversation timeout — bot replies count as activity
-      refreshChannel(ctx.activeChannels, args.chat_id as string);
 
       // Transition typing to cooldown — unless keep_typing is set
       if (!args.keep_typing) {

@@ -44,7 +44,6 @@ function route(over: Partial<RouteInput> = {}) {
   return decideRoute({
     channelId: "brainchan",
     isOwner: true,
-    isConversationMode: false,
     access: "owner",
     channelBrain: (id) => map[id],
     lookup: (id) => (id === "waymond" ? fake() : undefined),
@@ -65,10 +64,6 @@ describe("decideRoute", () => {
   test("non-owner gets claude under owner access, the brain under allowlist", () => {
     expect(route({ isOwner: false }).kind).toBe("claude");
     expect(route({ isOwner: false, access: "allowlist" }).kind).toBe("brain");
-  });
-
-  test("ambient conversation-mode messages are not answered by a brain", () => {
-    expect(route({ isConversationMode: true }).kind).toBe("ignore");
   });
 
   test("a configured but unloaded brain is reported, not silently swapped", () => {

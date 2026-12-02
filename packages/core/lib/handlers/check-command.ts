@@ -322,7 +322,6 @@ registerButtonHandler("check", async (interaction, parts, ctx) => {
     defaultBrain: ctx.config.getDefaultBrain(),
     isOwner: true,
     access: "owner",
-    isConversationMode: false,
   });
   const content = sendBackText(p.checker, p.text);
   const meta: Record<string, string> = {
