@@ -121,7 +121,6 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let quota: Quota | null = null;
 let transcript: Transcript | null = null;
 let availability: Availability | null = null;
-let probing: AbortController | null = null;
 
 const plugin: Plugin = {
   name: "free",
@@ -148,12 +147,13 @@ const plugin: Plugin = {
     registerBrain(createFreeBrain({ ...setup, transcript, health, log }, ctx));
     registered.push(FREE_BRAIN);
 
-    // Fresh model lists, then one tiny call to each new model, in the background, to learn which really answer.
-    probing = new AbortController();
-    const signal = probing.signal;
+    // Fresh model lists now and every few hours: new models join, retired ones drop. No test
+    // requests: whether a model answers on a free key is learned from its first real call
+    // (refused as not free or gone → skipped for a week, and the message moves on), so the
+    // daily allowance goes to real messages. `apibrain doctor free --probe` tries them by hand.
     const refresh = () =>
-      Promise.all([...setup.members.values()].map((m) => m.refreshCatalog().then(() => m.probe({ signal })))).catch((e) =>
-        console.error(`[free] model check: ${e instanceof Error ? e.message : e}`)
+      Promise.all([...setup.members.values()].map((m) => m.refreshCatalog())).catch((e) =>
+        console.error(`[free] model list refresh: ${e instanceof Error ? e.message : e}`)
       );
     void refresh();
     refreshTimer = setInterval(() => void refresh(), CATALOG_REFRESH_MS);
@@ -168,8 +168,6 @@ const plugin: Plugin = {
     registered = [];
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = null;
-    probing?.abort();
-    probing = null;
     quota?.flush();
     quota = null;
     availability?.flush();

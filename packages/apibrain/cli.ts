@@ -36,7 +36,7 @@ import type { ApiProviderSpec } from "./provider.ts";
 import { Quota } from "./quota.ts";
 
 const USAGE =
-  "usage: bun run apibrain doctor <plugin> [provider]   (e.g. `doctor free groq`)\n       bun run apibrain eval <plugin> [keywords|embeddings|zero-shot|pipeline …] [-v] [--pace=ms]\n       bun run apibrain log [count] [--full] [--chat <id>]\n       bun run apibrain keys [list | add <provider> | setup]";
+  "usage: bun run apibrain doctor <plugin> [provider] [--probe]   (e.g. `doctor free groq`; --probe sends one request to each model not seen answering yet)\n       bun run apibrain eval <plugin> [keywords|embeddings|zero-shot|pipeline …] [-v] [--pace=ms]\n       bun run apibrain log [count] [--full] [--chat <id>]\n       bun run apibrain keys [list | add <provider> | setup]";
 const PONG = "Reply with exactly: pong";
 
 type Env = Record<string, string | undefined>;
@@ -76,7 +76,7 @@ function onlyKey(env: Env, keyEnv: string, value: string): Env {
 /** Failures that say nothing about the key or model: the router just tries the next target. */
 const TRANSIENT = new Set(["server", "timeout", "rate_limit", "network"]);
 
-async function checkProvider(spec: ApiProviderSpec, env: Env, settings: Record<string, unknown> | undefined, availability: Availability): Promise<boolean> {
+async function checkProvider(spec: ApiProviderSpec, env: Env, settings: Record<string, unknown> | undefined, availability: Availability, wantProbe = false): Promise<boolean> {
   const overrides = (settings ?? {}) as ConstructorParameters<typeof ApiMember>[1]["overrides"];
   const deps = { health: new Health(), quota: new Quota(), overrides, availability };
   const probe = new ApiMember(spec, { env, ...deps });
@@ -124,9 +124,12 @@ async function checkProvider(spec: ApiProviderSpec, env: Env, settings: Record<s
     return false;
   }
 
-  // Every listed model nobody has tried: does it answer on this plan?
+  // Every listed model nobody has tried: does it answer on this plan? Only when asked:
+  // each is a request off the daily allowance, and real use finds out anyway.
   let tried = 0;
-  await probe.probe({
+  const untested = probe.catalog.candidates(spec, overrides?.models).filter((m) => availability.untested(probe.modelUnit(m.id))).length;
+  if (!wantProbe && untested) console.error(`  ${untested} model${untested === 1 ? "" : "s"} not seen answering yet — real use will tell, or \`--probe\` to try each once now.`);
+  if (wantProbe) await probe.probe({
     onResult: (model, good, why) => {
       if (!tried++) console.error("  Trying models not seen before (once each, remembered):");
       console.error(`    ${good ? "✅" : TRANSIENT.has(why) ? "⚠️" : "🚫"} ${model}${good ? "" : ` — ${why === "not_free" ? "not on the free plan" : why}`}`);
@@ -166,7 +169,7 @@ export function showLog(dataDir: string, args: string[]): void {
         return [];
       }
     })
-    .filter((e) => !chat || (e.type === "route" ? e.chat : e.chat)?.startsWith(chat));
+    .filter((e) => !chat || (e.type !== "catalog" && e.chat?.startsWith(chat)));
   // The last `count` messages, with the calls that belong to them.
   const routes = entries.flatMap((e, i) => (e.type === "route" ? [i] : []));
   const from = routes.length > count ? routes[routes.length - count - 1] + 1 : 0;
@@ -188,6 +191,10 @@ export function showLog(dataDir: string, args: string[]): void {
   // A message's route line is written once it's answered, after its calls: show the message first.
   let pending: Extract<LogEntry, { type: "call" }>[] = [];
   for (const e of entries.slice(from)) {
+    if (e.type === "catalog") {
+      console.log(`\n${time(e.at)} 📋 ${e.provider} models${e.added.length ? ` · new: ${e.added.join(", ")}` : ""}${e.removed.length ? ` · gone: ${e.removed.join(", ")}` : ""}`);
+      continue;
+    }
     if (e.type === "call") {
       pending.push(e);
       continue;
@@ -210,7 +217,8 @@ export function showLog(dataDir: string, args: string[]): void {
 }
 
 if (import.meta.main) {
-  const [command, plugin, only] = process.argv.slice(2);
+  const [command, plugin, only] = process.argv.slice(2).filter((a) => a !== "--probe");
+  const wantProbe = process.argv.includes("--probe");
   try {
     if (command === "log") {
       showLog(resolveDataDir(), process.argv.slice(3));
@@ -267,7 +275,7 @@ if (import.meta.main) {
         console.error(`${spec.label}: disabled in config`);
         continue;
       }
-      ok = (await checkProvider(spec, env, settings, availability)) && ok;
+      ok = (await checkProvider(spec, env, settings, availability, wantProbe)) && ok;
     }
     availability.flush();
     if (!only && mod.doctorExtras) for (const line of await mod.doctorExtras(env, section, dataDir)) console.error(line);

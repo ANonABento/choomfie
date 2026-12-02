@@ -54,7 +54,16 @@ export interface RouteEntry {
   error?: string;
 }
 
-export type LogEntry = CallEntry | RouteEntry;
+/** A provider's model list changed on a refresh: models that joined or left (retired, renamed, no longer free). */
+export interface CatalogEntry {
+  type: "catalog";
+  at: string;
+  provider: string;
+  added: string[];
+  removed: string[];
+}
+
+export type LogEntry = CallEntry | RouteEntry | CatalogEntry;
 
 /** Messages as they went out, minus image bytes. */
 export function redact(messages: ChatMessage[]): ChatMessage[] {

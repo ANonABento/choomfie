@@ -43,7 +43,7 @@ Fixed on our side, for every brain, not by rules in the prompt (a rule costs tok
 A web brain shows its conversation on the site; an API call shows nothing. So every one is written to `<data>/apibrain/calls.jsonl` (rolls over at 5 MB):
 
 - a **route** line per message: the bucket, how it was decided (`rule`, `zero-shot 0.95`, `keywords`), the plan, what was skipped or failed and why, who answered and how long it took;
-- a **call** line per HTTP attempt: provider, key number (never the key), model, purpose (`answer`, `classify`, `summary`, `probe`), every message sent (images as a size note), the reply or the error, token counts.
+- a **call** line per HTTP attempt: provider, key number (never the key), model, purpose (`answer`, `classify`, `summary`, `probe` when run by hand), every message sent; and a **catalog** line when a provider's model list gains or loses models (images as a size note), the reply or the error, token counts.
 
 ```
 bun run apibrain log              # the last 10 messages and their calls
@@ -180,7 +180,8 @@ No model id is written in code: providers rename and retire them every few weeks
 `/model` lists each provider's models best first with what's known (`~120B · 131k context · ~0.4s`). `bun run apibrain doctor free` shows the routing each bucket gets right now. To override, pin: `free.providers.<id>.models`, `free.buckets.<id>`, `free.classifier.targets`.
 
 Evidence moves it from there:
-- **Answered or not:** each listed model gets one "Reply with the word: ok" at startup (`meta/apibrain-models.json`). One that answered ranks above one only known by name; one refused (paid, gone, not a chat model) is skipped for 7 days; one that came back busy, rate-limited or timed out isn't refused, but isn't probed again for 6 hours, restarts included.
+- **Answered or not** (`meta/apibrain-models.json`): learned from real calls, not test requests (Dec 1: probes had been 250 of 329 logged calls). A model that answered ranks above one only known by name; one refused on a real call (not on the free plan, gone) is skipped for 7 days and the message moves to the next model. `bun run apibrain doctor free --probe` tries every model not seen answering yet, once each, by hand.
+- **New and retired models:** each provider's model list is re-read at startup and every 6 hours (listing doesn't count against request limits). Models that join or leave are logged (`apibrain log` shows them as 📋 lines).
 - **Failing in a row:** each busy / 5xx / timeout costs a point, up to three, until it answers (in memory).
 - **Redone:** **Try a bigger model** under an API answer (shown when a ready model at least twice its size exists, not when you picked the model) answers the same message again, biggest first, and replaces the small model's exchange in the transcript. Each redo costs the small model half a point for a week (saved), up to two.
 
