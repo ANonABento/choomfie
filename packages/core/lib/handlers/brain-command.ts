@@ -4,6 +4,7 @@
  *   /brain status    show what answers here, for whom, and what's loaded
  *   /brain <name>    this channel/thread now answers with <name>; `claude` clears it
  *   /brain … threads:  whether an @mention in this server channel opens a thread
+ *   /brain … listen:   always-on here — follow the chat without an @mention (quiet / normal / chatty / off)
  *   /stop            interrupt the reply in progress here, whoever is answering
  *
  * Starting over is `/clear`, which also follows the channel's brain, and the
@@ -74,6 +75,9 @@ import { tmpdir } from "node:os";
 import { requireOwner } from "./shared.ts";
 import { carryContext } from "../handoff.ts";
 import { chatStateLines } from "../chats/here.ts";
+import { getListener } from "../listen-dispatch.ts";
+import { LEVEL_CAPS, type ListenLevel } from "../listen.ts";
+import type { AppContext } from "../types.ts";
 import { stopDelegations } from "../delegate.ts";
 
 function label(id: string): string {
@@ -119,6 +123,17 @@ registerCommand("brain", {
           .setName("threads")
           .setDescription("Server channels: open a thread for each @mention (default on)")
       )
+      .addStringOption((o) =>
+        o
+          .setName("listen")
+          .setDescription("Always-on: follow this channel without an @mention, and reply, react or stay quiet")
+          .addChoices(
+            { name: "quiet — rarely joins in (2 replies an hour)", value: "quiet" },
+            { name: "normal — 5 replies an hour", value: "normal" },
+            { name: "chatty — 15 replies an hour", value: "chatty" },
+            { name: "off", value: "off" },
+          )
+      )
       .addBooleanOption((o) =>
         o
           .setName("carry")
@@ -144,6 +159,21 @@ registerCommand("brain", {
     // `status` (or `?`) asks what answers here; so did leaving the name out, before it was required.
     const wantedRaw = named && !STATUS_WORDS.includes(named.toLowerCase()) ? named : null;
     const threads = interaction.options.getBoolean("threads");
+    const listen = interaction.options.getString("listen") as ListenLevel | "off" | null;
+
+    if (listen) {
+      if (!interaction.guildId || !interaction.channel?.isTextBased() || interaction.channel.isDMBased()) {
+        await reply("Always-on is for server channels and threads — in a DM every message is answered already.");
+        return;
+      }
+      ctx.config.setListen(channelId, listen === "off" ? null : listen);
+      if (listen === "off") getListener(ctx).drop(channelId);
+      else getListener(ctx).resume(channelId);
+      if (!wantedRaw && threads === null) {
+        await reply(listen === "off" ? "Always-on is off here: I answer @mentions and replies only." : listenStatus(ctx, channelId, current));
+        return;
+      }
+    }
 
     if (threads !== null) {
       if (!interaction.guildId || interaction.channel?.type !== ChannelType.GuildText) {
@@ -177,6 +207,7 @@ registerCommand("brain", {
       const lines = [
         `**${label(current)}** answers here (${source}).`,
         threadNote,
+        ctx.config.getListen(channelId) ? listenStatus(ctx, channelId, current) : "",
         current === CLAUDE_BRAIN
           ? ""
           : ctx.config.getBrainAccess() === "owner"
@@ -1004,4 +1035,19 @@ async function handleApproval(
       flags: MessageFlags.Ephemeral,
     });
   }
+}
+
+/** One line on always-on here: level, what it has spent this hour, shushed. */
+function listenStatus(ctx: AppContext, channelId: string, brainId: string): string {
+  const level = ctx.config.getListen(channelId);
+  if (!level) return "";
+  const caps = LEVEL_CAPS[level];
+  const listener = getListener(ctx);
+  const spent = listener.spent(channelId);
+  const paused = listener.pausedUntil(channelId);
+  return [
+    `👂 **Always-on (${level})**: ${label(brainId)} reads this channel and replies, reacts or stays quiet.`,
+    `${spent.turns}/${caps.turnsPerHour} looks and ${spent.replies}/${caps.repliesPerHour} replies this hour.`,
+    paused ? `Shushed until <t:${Math.floor(paused / 1000)}:t> (set a level again to wake it).` : "Say \"shush\" to pause it for an hour; `/brain status listen:off` to stop.",
+  ].join(" ");
 }

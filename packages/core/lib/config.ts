@@ -156,6 +156,8 @@ export interface Config {
    * thread (`/brain threads:false`). Absent = every text channel threads.
    */
   inlineChannels?: string[];
+  /** Always-on channels (`/listen`): followed without an @mention, at this chattiness. */
+  listenChannels?: Record<string, "quiet" | "normal" | "chatty">;
   /** Who a non-Claude brain answers: the owner only, or everyone on the allowlist. */
   brainAccess?: BrainAccess;
   /**
@@ -496,6 +498,23 @@ export class ConfigManager {
   getAutoThread(channelId: string): boolean {
     const list = this.config.inlineChannels;
     return !(Array.isArray(list) && list.includes(channelId));
+  }
+
+  getListen(channelId: string): "quiet" | "normal" | "chatty" | undefined {
+    return this.config.listenChannels?.[channelId];
+  }
+
+  listenChannelIds(): string[] {
+    return Object.keys(this.config.listenChannels ?? {});
+  }
+
+  setListen(channelId: string, level: "quiet" | "normal" | "chatty" | null) {
+    const map = { ...(this.config.listenChannels ?? {}) };
+    if (level) map[channelId] = level;
+    else delete map[channelId];
+    if (Object.keys(map).length) this.config.listenChannels = map;
+    else delete this.config.listenChannels;
+    this.save();
   }
 
   setAutoThread(channelId: string, on: boolean) {
