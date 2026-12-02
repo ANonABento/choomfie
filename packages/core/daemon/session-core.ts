@@ -26,7 +26,12 @@ export function buildSystemPromptAppend(handoffSummary?: string): string {
       "your final message and don't call `reply` — that saves a whole model call. Use `reply` only when you " +
       "need files, embeds, reply_to, another chat_id, or a progress message before more work. If `reply` " +
       "already carried your answer this turn, or you choose not to answer, end with no text at all — " +
-      "never a recap. Messages with conversation_mode=\"true\" are not auto-posted: use `reply` there if you answer.",
+      "never a recap. Messages with conversation_mode=\"true\" are not auto-posted: use `reply` there if you answer." +
+      // Choomfie's tools are deferred (names only) in these sessions, so without
+      // this line Claude never reads delegate's description and never uses it.
+      "\n\nOther AIs are connected through Choomfie's `delegate` tool (search for it): hand them what they can do and you can't " +
+      "(images, music, work on this Mac), and cheap text work you shouldn't spend your own usage on (summaries, translation, " +
+      "first drafts → `to: \"free\"`).",
   ];
   if (handoffSummary) {
     parts.push(

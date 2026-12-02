@@ -5,6 +5,7 @@
   "main": "index.ts",
   "license": "MIT",
   "dependencies": {
-    "@choomfie/shared": "workspace:*"
+    "@choomfie/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.0.0"
   }
 }

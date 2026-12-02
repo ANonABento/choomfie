@@ -5,7 +5,7 @@
  * nothing. Built on @choomfie/harness.
  */
 
-import { createHarnessBrain, spawnCli } from "@choomfie/harness";
+import { createHarnessBrain, spawnCli, stopAskEndpoint } from "@choomfie/harness";
 import { registerBrain, unregisterBrain, type Plugin } from "@choomfie/shared";
 import { HARNESSES } from "./harnesses/index.ts";
 
@@ -40,6 +40,7 @@ const plugin: Plugin = {
   async destroy() {
     for (const id of registered) unregisterBrain(id);
     registered = [];
+    stopAskEndpoint();
   },
 };
 

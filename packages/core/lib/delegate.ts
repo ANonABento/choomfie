@@ -207,6 +207,7 @@ export function installBrainAsker(ctx: AppContext): void {
         from: req.from,
         waitMs: 10 * 60_000,
         depth: req.depth,
+        ...(req.model ? { model: req.model } : {}),
       },
       ctx
     );

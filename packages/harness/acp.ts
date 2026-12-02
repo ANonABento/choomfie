@@ -13,6 +13,7 @@
  * Checked Nov 25 against opencode 1.19.6 and agy 1.5.17.
  */
 
+import type { AcpStdioServer } from "./ask-tool.ts";
 import { basename } from "node:path";
 
 /** A tool call as the agent describes it (fields vary by agent; all optional). */
@@ -50,6 +51,8 @@ export interface AcpTurnInput {
   progress?(line: string): void;
   /** Ask the owner; resolves true to allow once. Absent: everything asked is denied. */
   permission?(ask: PermissionAsk): Promise<boolean>;
+  /** Tool servers the agent starts for this session (Choomfie's `ask_brain`). */
+  mcpServers?: AcpStdioServer[];
 }
 
 export interface AcpTurnOutput {
@@ -263,7 +266,7 @@ export async function acpTurn(input: AcpTurnInput, spawn: AcpSpawn = spawnAcp): 
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     });
-    const session = { cwd: input.cwd, mcpServers: [] };
+    const session = { cwd: input.cwd, mcpServers: input.mcpServers ?? [] };
     if (input.ref && init.agentCapabilities?.loadSession) {
       try {
         await request("session/load", { sessionId: input.ref, ...session });
