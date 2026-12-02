@@ -112,6 +112,10 @@ export function defineApiBrain(member: ApiMember, deps: ApiBrainDeps): (ctx: Plu
         return [member.statusLine()];
       },
 
+      async usage() {
+        return [member.usageGroup()];
+      },
+
       models() {
         return member.models().map((id) => ({ id, description: member.describe(id) || member.label }));
       },

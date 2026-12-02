@@ -16,7 +16,7 @@ import {
   MessageFlags,
   SlashCommandBuilder,
 } from "discord.js";
-import { ANYWHERE } from "@choomfie/shared";
+import { ANYWHERE, CLAUDE_BRAIN, getBrain, listBrainIds, type Brain } from "@choomfie/shared";
 import { registerCommand } from "../register.ts";
 import {
   isDaemonMode,
@@ -30,7 +30,8 @@ import {
   type RateLimitWindowView,
 } from "../daemon-status.ts";
 import type { AppContext } from "../types.ts";
-import { apiBrainsUsage, fieldText } from "./brain-usage.ts";
+import { parentChannelId, resolveBrainId } from "../brain-router.ts";
+import { collectUsage, fitFields, groupField, type CollectedUsage } from "./usage-brains.ts";
 
 /** Order the windows people actually care about first; anything new lands after. */
 const WINDOW_ORDER = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
@@ -111,11 +112,11 @@ function formatModelUsage(modelUsage: Record<string, ModelUsageSnapshot>): strin
     .join("\n");
 }
 
-function buildEmbed(daemon: DaemonSnapshot, now: number = Date.now()): EmbedBuilder {
+function buildEmbed(daemon: DaemonSnapshot, now: number = Date.now(), here = false): EmbedBuilder {
   const rateLimit = daemon.rateLimit ?? null;
   const embed = new EmbedBuilder()
     .setColor(colorFor(rateLimit, now))
-    .setTitle("Usage");
+    .setTitle(`Claude${here ? " · here" : ""}`);
 
   if (rateLimit && Object.keys(rateLimit.windows ?? {}).length > 0) {
     const windows = orderedWindows(rateLimit, now);
@@ -227,45 +228,75 @@ function buildEmbed(daemon: DaemonSnapshot, now: number = Date.now()): EmbedBuil
   return embed;
 }
 
+/** Embed colour from the worst account in these groups. */
+function groupsColor(groups: CollectedUsage["here"]): number {
+  const states = groups.flatMap((g) => g.accounts.map((a) => a.state));
+  if (states.includes("out")) return 0xed4245;
+  if (states.includes("cooling")) return 0xfee75c;
+  return 0x57f287;
+}
+
+const size = (e: EmbedBuilder) => JSON.stringify(e.toJSON()).length;
+
+/**
+ * The brain here first, then Claude (when it isn't here), then every other
+ * brain, worst-off first. One line per account: a key, a logged-in profile, a
+ * CLI login.
+ */
+export function usageEmbeds(opts: { hereId: string; hereLabel: string; claude: EmbedBuilder | null; usage: CollectedUsage; now?: number }): EmbedBuilder[] {
+  const { hereId, hereLabel, claude, usage } = opts;
+  const now = opts.now ?? Date.now();
+  const embeds: EmbedBuilder[] = [];
+  if (hereId === CLAUDE_BRAIN) {
+    if (claude) embeds.push(claude);
+  } else if (usage.here.length) {
+    const { fields } = fitFields(usage.here.map((g) => groupField(g, false, now)), 0, 3_000);
+    embeds.push(new EmbedBuilder().setColor(groupsColor(usage.here)).setTitle(`${hereLabel} · here`).addFields(fields));
+  }
+  if (hereId !== CLAUDE_BRAIN && claude) embeds.push(claude);
+  const used = embeds.reduce((s, e) => s + size(e), 0);
+  const notes: string[] = [];
+  if (usage.silent.length) notes.push(`No figures from: ${usage.silent.join(", ")}`);
+  if (usage.failed.length) notes.push(`Couldn't report: ${usage.failed.join(", ")}`);
+  const { fields, dropped } = fitFields(usage.others.map((g) => groupField(g, false, now)), used + notes.join(" · ").length + 200);
+  if (dropped) notes.push(`${dropped} more not shown (Discord's size limit)`);
+  if (fields.length || notes.length) {
+    const others = new EmbedBuilder().setColor(groupsColor(usage.others)).setTitle("Other brains");
+    if (fields.length) others.addFields(fields);
+    if (notes.length) others.setFooter({ text: notes.join(" · ") });
+    embeds.push(others);
+  }
+  return embeds;
+}
+
 registerCommand("usage", {
   data: {
     ...new SlashCommandBuilder()
       .setName("usage")
-      .setDescription("Show Claude's plan limits and spend, and the free/API brains' use today")
+      .setDescription("What every brain has used and what's left, per account — the brain here first")
       .toJSON(),
     // Ephemeral only: fine where the bot isn't a member (group DMs).
     ...ANYWHERE,
   },
   handler: async (interaction, ctx: AppContext) => {
-    const api = await apiBrainsUsage();
-    const apiEmbed = api.length
-      ? new EmbedBuilder().setColor(0x57f287).setTitle("Free & API brains — today").setDescription(fieldText(api).slice(0, 4096))
-      : null;
-
-    if (!(await isDaemonMode(ctx.DATA_DIR))) {
-      await interaction.reply({
-        content:
-          "Claude's usage is only visible in **daemon mode** — in foreground mode the session " +
-          "belongs to the `claude` CLI, which doesn't report its limits here. " +
-          "Type `/usage` in that terminal instead.",
-        ...(apiEmbed ? { embeds: [apiEmbed] } : {}),
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const daemon = await readDaemonStatus(ctx.DATA_DIR);
-    if (!daemon) {
-      await interaction.reply({
-        content: "The daemon is up but hasn't written its state yet — try again in a moment.",
-        ...(apiEmbed ? { embeds: [apiEmbed] } : {}),
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
+    const hereId = resolveBrainId(interaction.channelId, parentChannelId(interaction.channel), (id) => ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain());
+    const brains = listBrainIds().map((id) => getBrain(id)).filter((b): b is Brain => !!b);
+    const [usage, daemon] = await Promise.all([
+      collectUsage(brains, hereId),
+      isDaemonMode(ctx.DATA_DIR).then((on) => (on ? readDaemonStatus(ctx.DATA_DIR) : undefined)),
+    ]);
+    // Claude's figures exist only in daemon mode: in foreground the session belongs to the `claude` CLI.
+    const claudeNote =
+      daemon === undefined
+        ? "Claude's usage is only visible in **daemon mode** — in foreground mode type `/usage` in the terminal."
+        : daemon === null
+          ? "Claude: the daemon hasn't written its state yet — try again in a moment."
+          : undefined;
+    const claude = daemon ? buildEmbed(daemon, Date.now(), hereId === CLAUDE_BRAIN) : null;
+    const embeds = usageEmbeds({ hereId, hereLabel: getBrain(hereId)?.label ?? hereId, claude, usage });
     await interaction.reply({
-      embeds: [buildEmbed(daemon), ...(apiEmbed ? [apiEmbed] : [])],
+      ...(claudeNote ? { content: claudeNote } : {}),
+      ...(embeds.length ? { embeds } : { content: claudeNote ?? "No brain has anything to report." }),
       flags: MessageFlags.Ephemeral,
     });
   },

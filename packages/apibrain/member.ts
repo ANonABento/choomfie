@@ -17,6 +17,7 @@ import { discoverKeys, KeyPool, type ApiKey } from "./keys.ts";
 import { describeModel, score, type ModelTraits, type Need } from "./models.ts";
 import { modelHasVision, modelIsFree, resolveBaseURL, type ApiProviderSpec, type Limits } from "./provider.ts";
 import { Quota } from "./quota.ts";
+import type { UsageAccount, UsageGroup } from "@choomfie/shared";
 
 /** Per-provider settings from config.json (`free.providers.<id>`). */
 export interface MemberOverrides {
@@ -394,6 +395,41 @@ export class ApiMember {
     } catch (e) {
       console.error(`[apibrain] ${this.label}: couldn't list models: ${e instanceof Error ? e.message : e}`);
     }
+  }
+
+  /**
+   * For `/usage`: one account per key, with today's requests against the daily
+   * limit. Per-model limits (Groq, Gemini): the busiest model is the one that
+   * runs out first, so that's the meter.
+   */
+  usageGroup(): UsageGroup {
+    const group = { id: `api:${this.id}`, label: this.label };
+    if (!this.configured) return { ...group, accounts: [{ name: "no key", state: "off" }] };
+    const { quota, health } = this.deps;
+    const { rpd, tpd } = this.limits;
+    const perModel = this.spec.limitScope === "model";
+    const now = Date.now();
+    const accounts = this.keys.keys.map((key): UsageAccount => {
+      const units = quota.unitsToday(key.unit);
+      const total = units.reduce((s, u) => s + u.requests, 0);
+      const tokens = units.reduce((s, u) => s + u.tokens, 0);
+      const busiest = units.reduce((m, u) => Math.max(m, u.requests), 0);
+      const resetsAt = quota.resetsAt(key.unit);
+      const benched = health.waitMs(key.unit);
+      const spent = !perModel && quota.waitMs(key.unit, this.limits) > 0 && !!rpd && total >= rpd;
+      const account: UsageAccount = {
+        name: this.spec.noKey ? "keyless" : `key ${key.n}`,
+        state: spent ? "out" : benched > 0 ? (benched >= 3_600_000 ? "out" : "cooling") : "ready",
+        meters: [
+          { label: perModel ? "requests today (busiest model)" : "requests today", used: perModel ? busiest : total, ...(rpd ? { limit: rpd } : {}), resetsAt },
+          ...(tpd ? [{ label: "tokens today", used: tokens, limit: tpd, resetsAt }] : []),
+        ],
+      };
+      if (spent) account.until = resetsAt;
+      else if (benched > 0) account.until = now + benched;
+      return account;
+    });
+    return { ...group, accounts, ...(perModel && rpd ? { note: `limits are per model: ${rpd.toLocaleString()} requests a day each` } : {}) };
   }
 
   /** One line for `/brain`: keys, state, today's use. */

@@ -65,6 +65,15 @@ Daemon sessions run the Claude Code build **bundled inside the Agent SDK**, not 
 
 ### Usage Reporting (`/usage`)
 
+`/usage` shows the brain answering here first, then Claude (when it isn't the one here), then every other brain, worst-off first. Each brain reports itself through `Brain.usage()` (one `UsageGroup` per brain or provider, one account per key / logged-in profile / CLI login), rendered by `lib/handlers/usage-brains.ts`:
+
+- **API providers** (free and `/brain <provider>`): one account per key, today's requests against the daily limit (the busiest model when limits are per model), reset at midnight in the provider's zone; `out` when spent, `cooling` when benched after errors.
+- **Web brains:** one account per profile, whether it's out (or out of one kind of work, like music) and until when, and messages sent today from its turn log. Sites don't publish limits, so there's no bar.
+- **Harnesses:** runs today, and `out` once the CLI says its quota is spent (until the time it gave, else a day).
+- A provider reported twice (free and `/brain groq`) is shown once. A brain that throws or takes over 3s is named in the footer instead.
+
+Claude's part:
+
 Plan limits come from the SDK's `rate_limit_event`, normalised in `packages/core/daemon/rate-limit.ts` and persisted to `meta/daemon-state.json` as `rateLimit`.
 
 - **The payload does not match the SDK's own types.** `SDKRateLimitInfo` declares a single flat window (`utilization`, `resetsAt`, `rateLimitType`); some builds instead send an undeclared `unifiedWindows` object holding *every* window at once, with the flat fields describing only the tightest. Observed both shapes from the same CLI build. `parseRateLimitInfo` prefers `unifiedWindows` and falls back, and `/usage` labels the result "binding window only" when just one arrived, so a single bar is never passed off as the whole picture

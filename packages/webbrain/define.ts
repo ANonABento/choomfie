@@ -41,6 +41,7 @@ import { joinRef, listProfiles, outboxDir, profileDir, siteDir, splitRef } from 
 import { hasProfile } from "./sites.ts";
 import { TabPool, type ContextLike } from "./tabs.ts";
 import { LateWatch } from "./watch.ts";
+import { webUsageGroup } from "./usage.ts";
 import {
   askCalls,
   askGuide,
@@ -276,6 +277,10 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
             },
           }
         : {}),
+
+      async usage() {
+        return [webUsageGroup({ id: adapter.id, label: adapter.label, profiles, outUntil, logFile: join(siteDir(ctx.DATA_DIR, adapter.id), "turns.jsonl") })];
+      },
 
       // Core has already bound a fresh chat here; only the background watch is ours to drop.
       async reset(chatKey) {

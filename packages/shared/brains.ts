@@ -229,6 +229,43 @@ export interface Brain {
   capabilities?: Capability[];
   /** Summarize any text cheaply (free: its fast models). Used for handoffs. */
   summarize?(text: string): Promise<string>;
+  /**
+   * What it has used and what's left, per account, for `/usage`. A brain that
+   * routes to others (free) reports only its own accounts (its API providers);
+   * each brain reports itself. Absent: `/usage` lists it with no figures.
+   */
+  usage?(): Promise<UsageGroup[]>;
+}
+
+/** One meter on an account: "42 / 1,000 requests today, resets in 6h". */
+export interface UsageMeter {
+  label: string;
+  used: number;
+  /** Absent: no known limit (just a count). */
+  limit?: number;
+  /** When it starts over, ms since epoch. */
+  resetsAt?: number;
+}
+
+/** One account (a key, a logged-in profile, a CLI login) and how it stands. */
+export interface UsageAccount {
+  name: string;
+  /** `out`: its allowance is spent until `until`; `cooling`: briefly held back after errors; `off`: no key or not set up. */
+  state: "ready" | "cooling" | "out" | "off";
+  /** For `out` / `cooling`: when it's usable again, ms since epoch. */
+  until?: number;
+  /** What it's out of, when only one kind is spent ("music"). */
+  outOf?: string;
+  meters?: UsageMeter[];
+}
+
+/** A brain, or one provider behind it, with its accounts. `id` is unique across brains (`/usage` drops duplicates). */
+export interface UsageGroup {
+  id: string;
+  label: string;
+  accounts: UsageAccount[];
+  /** One short line under it ("per model: each model has its own 1,000"). */
+  note?: string;
 }
 
 /**
