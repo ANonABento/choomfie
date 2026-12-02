@@ -33,6 +33,8 @@ export const MAX_CALLS = 3;
 export const MAX_STEPS = 6;
 const OUTPUT_CHARS = 6_000;
 const TIMEOUT_MS = 60_000;
+/** A test suite takes longer than a status command. */
+const CHECK_TIMEOUT_MS = 5 * 60_000;
 
 export function toolGuide(): string {
   return [
@@ -44,7 +46,7 @@ export function toolGuide(): string {
     "df -h",
     "```",
     `Up to ${MAX_CALLS} blocks per reply. Commands run from the home folder (use \`cd path && …\`). The output comes back as the next message; then answer the owner.`,
-    "Commands that only look at things run right away; anything that changes something (commit, push, writing files, installing) waits for the owner to approve it.",
+    "Commands that only look at things (status, git log/diff, gh pr view) and a repo's own checks (its tests, lint, type-check) run right away; anything that changes something (commit, push, writing files, installing, --fix) waits for the owner to approve it.",
     "Only run commands when the request needs this Mac; otherwise just answer. Never print secrets (keys, tokens, .env files).]",
   ].join("\n");
 }
@@ -123,6 +125,40 @@ export function withoutRunBlocks(text: string): string {
     .trim();
 }
 
+/**
+ * A repo's own checks: tests, lint, type-check. Unlike the rest they run the
+ * repo's code, but only code already on this Mac (a site can't write files
+ * without a Run card), and they change nothing but caches. Anything that
+ * rewrites files is left out: `--fix`, snapshot updates (`-u`), formatters
+ * that write.
+ */
+const NO_WRITE = "(?!.*(?:--fix|--write|\\s-u\\b|--update))";
+const script = "(test|lint|check|typecheck|type-check|tsc)";
+const CHECKS: Record<string, RegExp> = {
+  bun: new RegExp(`^${NO_WRITE}(test\\b|run ${script}\\b|x tsc --noEmit\\b)`),
+  npm: new RegExp(`^${NO_WRITE}(test\\b|t\\b|run ${script}\\b)`),
+  pnpm: new RegExp(`^${NO_WRITE}(test\\b|run ${script}\\b|${script}\\b)`),
+  yarn: new RegExp(`^${NO_WRITE}(test\\b|run ${script}\\b|${script}\\b)`),
+  npx: new RegExp(`^${NO_WRITE}tsc --noEmit\\b`),
+  tsc: /^--noEmit\b/,
+  eslint: new RegExp(`^${NO_WRITE}`),
+  ruff: new RegExp(`^${NO_WRITE}check\\b`),
+  pytest: new RegExp(`^${NO_WRITE}`),
+  python: new RegExp(`^${NO_WRITE}-m pytest\\b`),
+  python3: new RegExp(`^${NO_WRITE}-m pytest\\b`),
+  cargo: /^(test|check|clippy)\b(?!.*--fix)|^fmt --check\b/,
+  go: /^(test|vet)\b/,
+  make: /^(test|check|lint)\s*$/,
+};
+
+/** Some step of it is one of the repo checks (tests, lint, type-check): longer timeout, and the end of the output kept. */
+export function isCheck(cmd: string): boolean {
+  return cmd.split(/&&|\|/).some((step) => {
+    const [prog, ...rest] = step.trim().split(/\s+/);
+    return !!CHECKS[prog]?.test(rest.join(" "));
+  });
+}
+
 /** Programs that only look, and for the ones with subcommands, which subcommands. */
 const LOOK_ONLY: Record<string, RegExp | true> = {
   cd: true,
@@ -159,8 +195,9 @@ const LOOK_ONLY: Record<string, RegExp | true> = {
   ifconfig: true,
   system_profiler: true,
   brew: /^(list|outdated|info|--version)\b/,
-  git: /^(status|log|diff|show|branch|remote|rev-parse|describe|shortlog|stash list)\b/,
-  gh: /^(pr|issue|run) (list|view|status|checks)\b|^auth status\b/,
+  git: /^(status|log|diff|show|branch|remote|rev-parse|describe|shortlog|stash list|blame|ls-files|tag\s*(-l\b.*)?$)/,
+  gh: /^(pr|issue|run) (list|view|status|checks|diff)\b|^(repo view|release (list|view)|workflow list|auth status)\b/,
+  ...CHECKS,
 };
 
 /** Anything a printout could leak. Never auto-run, whatever the program. */
@@ -186,12 +223,20 @@ export interface RunResult {
   code: number | null;
   output: string;
   timedOut?: boolean;
+  timeoutMs?: number;
 }
 
 /** The owner's login shell on macOS; `sh` where there is no zsh (Linux CI, a second host). */
 const SHELL = existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/sh";
 
-export async function runCommand(cmd: string, cwd = homedir(), timeoutMs = TIMEOUT_MS): Promise<RunResult> {
+/** Output that fits the site's message: a check's verdict (failures, the summary) is at the end, a status command's at the start. */
+export function clipOutput(cmd: string, text: string, max = OUTPUT_CHARS): string {
+  const cut = text.length - max;
+  if (cut <= 0) return text;
+  return isCheck(cmd) ? `(${cut} earlier characters cut) …\n${text.slice(-max)}` : `${text.slice(0, max)}\n… (${cut} more characters cut)`;
+}
+
+export async function runCommand(cmd: string, cwd = homedir(), timeoutMs = isCheck(cmd) ? CHECK_TIMEOUT_MS : TIMEOUT_MS): Promise<RunResult> {
   const proc = Bun.spawn([SHELL, "-lc", cmd], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1", PWD: cwd } });
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -202,8 +247,7 @@ export async function runCommand(cmd: string, cwd = homedir(), timeoutMs = TIMEO
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     const code = await proc.exited;
     const both = [out, err].filter((s) => s.trim()).join("\n");
-    const output = both.length > OUTPUT_CHARS ? `${both.slice(0, OUTPUT_CHARS)}\n… (${both.length - OUTPUT_CHARS} more characters cut)` : both;
-    return { cmd, code, output, ...(timedOut ? { timedOut } : {}) };
+    return { cmd, code, output: clipOutput(cmd, both), ...(timedOut ? { timedOut, timeoutMs } : {}) };
   } finally {
     clearTimeout(timer);
   }
@@ -212,7 +256,7 @@ export async function runCommand(cmd: string, cwd = homedir(), timeoutMs = TIMEO
 /** The message that hands the outputs back to the site. */
 export function resultsPrompt(results: RunResult[], extra?: string): string {
   const parts = results.map(
-    (r) => `$ ${r.cmd}\n${r.timedOut ? `(stopped after ${TIMEOUT_MS / 1000}s)\n` : ""}${r.output || "(no output)"}\n(exit ${r.code ?? "killed"})`
+    (r) => `$ ${r.cmd}\n${r.timedOut ? `(stopped after ${(r.timeoutMs ?? TIMEOUT_MS) / 1000}s)\n` : ""}${r.output || "(no output)"}\n(exit ${r.code ?? "killed"})`
   );
   return `[Output from the owner's Mac:]\n${parts.join("\n\n")}${extra ? `\n\n${extra}` : ""}\n\n[Now answer the owner, or run more if you need to.]`;
 }
