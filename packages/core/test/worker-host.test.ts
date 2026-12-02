@@ -3,7 +3,10 @@
  * daemon: ready handshake, tool calls, the restart tool, crash respawn.
  * Runs a fake worker script over real Bun IPC.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+
+// Real worker processes: spawning one takes well over a second on a busy machine.
+setDefaultTimeout(30_000);
 import { join } from "node:path";
 import { RESTART_TOOL, WorkerHost } from "../lib/worker-host.ts";
 
@@ -51,10 +54,10 @@ describe("WorkerHost", () => {
   test("a crashed worker is respawned", async () => {
     const h = host({ FAKE_WORKER_CRASH: "1" });
     h.start();
-    await h.waitReady(5_000);
+    await h.waitReady(15_000);
     const first = h.pid;
     // Crashes 50ms after ready; the first respawn waits 1s.
-    for (let i = 0; i < 40 && h.pid === first; i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 150 && h.pid === first; i++) await new Promise((r) => setTimeout(r, 100));
     expect(h.pid).not.toBe(first);
   });
 
