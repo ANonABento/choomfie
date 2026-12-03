@@ -26,6 +26,7 @@ import {
   getBrain,
   DELEGATION_DEPTH,
   MAX_DELEGATION_DEPTH,
+  NO_LOCAL_TOOLS,
   type BrainFile,
   unregisterBrain,
   type Brain,
@@ -391,7 +392,7 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
         }
         if (!turn.ref) startedOn.set(message.chatKey, profile);
         // Local tools: the owner's messages only, on a site that opts in.
-        const tools = !!adapter.localTools && message.meta?.role === "owner";
+        const tools = !!adapter.localTools && message.meta?.role === "owner" && message.meta?.[NO_LOCAL_TOOLS] !== "true";
         const toolResult = !!message.meta?.[TOOL_RESULT];
         // Asking another brain (`#!ask <id>`): with tools on, and not past the hand-off depth (no loops).
         const depth = Number(message.meta?.[DELEGATION_DEPTH] ?? 0) || 0;

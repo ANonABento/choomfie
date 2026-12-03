@@ -89,3 +89,66 @@ export function tablesForDiscord(text: string): string {
   }
   return out.join("\n");
 }
+
+/** Discord's SUPPRESS_EMBEDS message flag (1 << 2), here without importing discord.js. */
+const SUPPRESS_EMBEDS = 4;
+
+const DISCORD_LIMIT = 2000;
+
+/**
+ * Where to end a chunk of `window`: a paragraph break, else a line break,
+ * else a space, else a hard cut. A chunk never ends on a lead-in line
+ * ("Why it's a poor fit:"): that line moves to the next chunk with its list.
+ */
+function cutPoint(window: string, limit: number): number {
+  const para = window.lastIndexOf("\n\n");
+  const line = window.lastIndexOf("\n");
+  let at = para > limit / 3 ? para : line > limit / 2 ? line : window.lastIndexOf(" ") > limit / 2 ? window.lastIndexOf(" ") : limit;
+  if (window[at] === "\n" || window.slice(at, at + 2) === "\n\n") {
+    const lastLine = window.slice(window.lastIndexOf("\n", at - 1) + 1, at).trim();
+    const before = window.lastIndexOf("\n", at - 1);
+    if (lastLine.endsWith(":") && before > limit / 3) at = before;
+  }
+  return at;
+}
+
+/** The fence a chunk leaves open (```lang), or null when its fences are balanced. */
+function openFence(chunk: string): string | null {
+  let open: string | null = null;
+  for (const m of chunk.matchAll(/^\s*(```[^\n`]*)$/gm)) open = open ? null : m[1].trim();
+  return open;
+}
+
+/**
+ * Rewrite what Discord can't render (tables), then split on paragraph/line
+ * boundaries where possible, hard-cut otherwise. A code block cut in two is
+ * closed at the end of one chunk and reopened at the start of the next.
+ */
+export function chunkForDiscord(text: string, limit = DISCORD_LIMIT): string[] {
+  const chunks: string[] = [];
+  let rest = tablesForDiscord(text).trim();
+  // Room for a fence closed at the end and one reopened at the start.
+  const room = limit - 24;
+  while (rest.length > limit) {
+    const at = cutPoint(rest.slice(0, room), room);
+    let chunk = rest.slice(0, at).trimEnd();
+    rest = rest.slice(at).replace(/^\n+/, "").trimStart();
+    const fence = openFence(chunk);
+    if (fence) {
+      chunk += "\n```";
+      rest = `${fence}\n${rest}`;
+    }
+    chunks.push(chunk);
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+/**
+ * Link previews off: a brain's answer cites links as sources, and Discord's
+ * cards for them (GitHub, Hugging Face, …) bury the text. A message that is
+ * only a link (a GIF, a video someone asked for) keeps its preview.
+ */
+export function previewFlags(content: string): { flags?: number } {
+  return /^<?https?:\/\/\S+>?$/.test(content.trim()) || !/https?:\/\//.test(content) ? {} : { flags: SUPPRESS_EMBEDS };
+}

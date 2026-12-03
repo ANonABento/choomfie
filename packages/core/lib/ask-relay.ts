@@ -22,6 +22,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import type { SendableChannel } from "./brain-router.ts";
+import { chunkForDiscord, previewFlags } from "./discord-markdown.ts";
 
 /** Discord's interaction-token lifetime, less a margin for a slow last send. */
 export const RELAY_WINDOW_MS = 15 * 60_000 - 30_000;
@@ -195,20 +196,31 @@ export function interactionChannel(
   const answerIds = new Set<string>();
   if (opts.chatKey) latestAnswer.set(opts.chatKey, answerIds);
 
+  /** The message carrying 💬 Reply right now, and its own buttons: Reply moves to each newer message. */
+  let withButton: { id: string; components: unknown[] } | null = null;
+
   const post = async (body: Record<string, unknown>) => {
-    if (opts.replyButton) body = { ...body, components: withReplyButton(body.components as unknown[] | undefined) };
+    const own = (body.components as unknown[] | undefined) ?? [];
+    if (opts.replyButton) body = { ...body, components: withReplyButton(own) };
     let sent: unknown;
+    let id: string | undefined;
     if (!edited) {
       edited = true;
       unanswered.delete(relay);
       sent = await interaction.editReply(body as never);
+      id = (sent as { id?: unknown } | undefined)?.id as string | undefined;
     } else {
-      sent = await interaction.followUp(
-        (opts.ephemeral ? { ...body, flags: MessageFlags.Ephemeral } : body) as never
-      );
+      const flags = ((body.flags as number | undefined) ?? 0) | (opts.ephemeral ? MessageFlags.Ephemeral : 0);
+      sent = await interaction.followUp({ ...body, ...(flags ? { flags } : {}) } as never);
+      id = (sent as { id?: unknown } | undefined)?.id as string | undefined;
     }
-    const id = (sent as { id?: unknown } | undefined)?.id;
     if (typeof id === "string") answerIds.add(id);
+    // One 💬 Reply per answer, under its latest message: take it off the one before.
+    if (opts.replyButton && typeof id === "string") {
+      const before = withButton;
+      withButton = { id, components: own };
+      if (before) await interaction.editReply({ message: before.id, components: before.components } as never).catch(() => {});
+    }
     return sent;
   };
 
@@ -226,9 +238,19 @@ export function interactionChannel(
           const quiet = { parse: [] as never[] };
           const content = typeof body.content === "string" ? body.content : "";
           if (top.length + 1 + content.length <= DISCORD_LIMIT) {
-            return post({ ...body, content: content ? `${top}\n${content}` : top, allowedMentions: quiet });
+            const joined = content ? `${top}\n${content}` : top;
+            return post({ ...body, content: joined, allowedMentions: quiet, ...previewFlags(joined) });
           }
-          await post({ content: top, allowedMentions: quiet, components: [] });
+          // Too long together: the question and the start of the answer in one
+          // message, the rest (with the buttons and files) in the next.
+          const [head, ...more] = chunkForDiscord(content, DISCORD_LIMIT - top.length - 1);
+          const first = `${top}\n${head}`;
+          await post({ content: first, allowedMentions: quiet, components: [], ...previewFlags(first) });
+          for (const [i, piece] of more.entries()) {
+            const last = i === more.length - 1;
+            await post(last ? { ...body, content: piece, ...previewFlags(piece) } : { content: piece, allowedMentions: quiet, ...previewFlags(piece) });
+          }
+          return;
         }
         return post(body);
       });

@@ -517,6 +517,14 @@ describe("local tools", () => {
     await destroy();
   });
 
+  test("a router brain that says no Mac is needed (no_local_tools): the owner's message gets no guide", async () => {
+    const turns: string[] = [];
+    const { brain, ctx, destroy } = await setup(async (input) => (turns.push(input.text), { text: "an answer", ref: "r1" }), { localTools: true });
+    await brain.send(msg("t1", "what is this site", { meta: { role: "owner", no_local_tools: "true" } }), ctx);
+    expect(turns[0]).not.toContain("#!run");
+    await destroy();
+  });
+
   test("someone other than the owner gets no guide, and a run block is just text", async () => {
     const turns: string[] = [];
     const { brain, ctx, destroy } = await setup(async (input) => (turns.push(input.text), ask("pwd")), { localTools: true });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiMember, defineProvider, Health, Quota, Transcript, type Classification, type Classifier } from "@choomfie/apibrain";
 import { QuotaReachedError, type Brain, type BrainMessage, type ChatRecord, type ChatsApi, type PluginContext } from "@choomfie/shared";
-import { createFreeBrain } from "../brain.ts";
+import { createFreeBrain, modeForMember } from "../brain.ts";
 import { expandTargets, parseFreeConfig } from "../config.ts";
 import { setupFree } from "../index.ts";
 
@@ -166,6 +166,8 @@ describe("free brain routing", () => {
     expect(handed.text).toStartWith("web did: build it in my repo");
     expect(t.web.got[0].content).toContain("[Context from this Discord chat");
     expect(t.web.got[0].content).toContain("User: what is a monad\nAssistant (fast): fast answer");
+    // Nothing here needs the Mac: no `#!run` guide for the web member.
+    expect(t.web.got[0].meta.no_local_tools).toBe("true");
     expect(t.chats.bound("chan", "free")!.model).toBe("waymond");
 
     // It holds the chat: no classifier, no recap repeat, whatever the message looks like.
@@ -519,5 +521,20 @@ describe("Try a bigger model", () => {
     const pinned = await t.brain.send(msg("hello there friend", { meta: { role: "owner", user: "kev", model: "fast:fast-8b" } }), t.ctx);
     expect(pinned.text).toBe("fast answer");
     expect(pinned.choices ?? []).not.toContain("Try a bigger model");
+  });
+});
+
+describe("modeForMember", () => {
+  const waymond = { modes: ["auto", "chat", "code", "research"].map((id) => ({ id, label: id, description: id })) };
+  test("questions get the light chat mode, research included (not the deep research mode)", () => {
+    for (const bucket of ["chat", "quality", "research", "code"]) expect(modeForMember(waymond, { bucket }, null)).toBe("chat");
+  });
+  test("a job goes back to the member's default; /mode wins over everything", () => {
+    expect(modeForMember(waymond, { bucket: "agentic" }, "chat")).toBeNull();
+    expect(modeForMember(waymond, { bucket: "chat", pinnedMode: "code" }, null)).toBe("code");
+  });
+  test("no classification (a held chat) leaves the mode alone; a member without chat mode keeps its own", () => {
+    expect(modeForMember(waymond, { bucket: "pinned" }, "chat")).toBe("chat");
+    expect(modeForMember({ modes: [] }, { bucket: "research" }, null)).toBeNull();
   });
 });
