@@ -22,7 +22,7 @@
  */
 
 import { EmbedBuilder, MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-import { ANYWHERE, AUTOCOMPLETE_LIMIT, brainLabel, CLAUDE_BRAIN, getBrain, type BrainMode } from "@choomfie/shared";
+import { EVERYWHERE, AUTOCOMPLETE_LIMIT, brainLabel, CLAUDE_BRAIN, getBrain, type BrainMode } from "@choomfie/shared";
 import { registerCommand } from "../register.ts";
 import { isDaemonMode, requestDaemonControl } from "../daemon-status.ts";
 import { brainAt, resolveChatCwd, shortPath } from "../chats/here.ts";
@@ -71,9 +71,9 @@ registerCommand("compact", {
       .setName("compact")
       .setDescription("Free up context, keeping a summary of the conversation (owner only)")
       .toJSON(),
-    // Acts on this location's chat and replies through the interaction: group DMs too, like /clear.
-    ...ANYWHERE,
   },
+  // Acts on this location's chat and replies through the interaction: group DMs too, like /clear.
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     if (await requireOwner(interaction, ctx)) return;
     const brain = brainAt(interaction, ctx);
@@ -132,9 +132,9 @@ registerCommand("clear", {
         o.setName("mode").setDescription("Other brains: start the new chat in this mode (e.g. code)").setAutocomplete(true)
       )
       .toJSON(),
-    // In a group DM answered by another brain, this is the only way to start it fresh.
-    ...ANYWHERE,
   },
+  // In a group DM answered by another brain, this is the only way to start it fresh.
+  where: EVERYWHERE,
   // Config and loaded brains only — well inside Discord's 3s.
   autocomplete: async (interaction, ctx) => {
     const focused = interaction.options.getFocused(true);
@@ -219,8 +219,8 @@ registerCommand("mode", {
         o.setName("name").setDescription("A mode, or `off` for plain chat — omit to see them").setAutocomplete(true)
       )
       .toJSON(),
-    ...ANYWHERE,
   },
+  where: EVERYWHERE,
   autocomplete: async (interaction, ctx) => {
     await interaction.respond(modeChoices(brainAt(interaction, ctx), interaction.options.getFocused(), true));
   },

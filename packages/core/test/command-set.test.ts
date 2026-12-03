@@ -52,17 +52,28 @@ describe("slash command set", () => {
     for (const c of slash()) walk(c);
   });
 
-  test("only /choomfie, /access, /brain, /clear, /compact, /mode, /model, /restart, /resume, /status, /stop, /usage and the Ask Choomfie menu work outside the bot's servers", () => {
-    const anywhere = (getCommandDefs() as Json[])
-      .filter((c) => c.integration_types?.includes(IT.UserInstall))
-      .map((c) => c.name)
-      .sort();
-    expect(anywhere).toEqual(["Ask Choomfie", "access", "brain", "choomfie", "clear", "compact", "mode", "model", "restart", "resume", "status", "stop", "usage"]);
+  test("Discord's install settings come from each command's `where`", () => {
     for (const c of getCommandDefs() as Json[]) {
-      expect(c.integration_types?.length).toBeGreaterThan(0);
-      if (anywhere.includes(c.name)) expect(c.contexts).toContain(CT.PrivateChannel);
-      else expect(c.contexts).toEqual([CT.Guild, CT.BotDM]);
+      const where = (commands.get(c.name) ?? messageMenus.get(c.name))!.where;
+      const group = where.includes("group");
+      expect(c.integration_types).toEqual(group ? [IT.GuildInstall, IT.UserInstall] : [IT.GuildInstall]);
+      expect(c.contexts?.includes(CT.Guild)).toBe(where.includes("server"));
+      expect(c.contexts?.includes(CT.BotDM)).toBe(where.includes("dm"));
+      expect(c.contexts?.includes(CT.PrivateChannel)).toBe(group);
     }
+  });
+
+  test("/listen is offered in servers only: a DM already answers everything, a group DM is invisible to the bot", () => {
+    expect(commands.get("listen")?.where).toEqual(["server"]);
+  });
+
+  test("docs/commands.md's where-it-works table matches the code", () => {
+    const run = Bun.spawnSync(["bun", "packages/core/scripts/command-places.ts", "--check"], {
+      cwd: `${import.meta.dir}/../../..`,
+      stderr: "pipe",
+    });
+    expect(run.stderr.toString()).toBe("");
+    expect(run.exitCode).toBe(0);
   });
 
   test("Ask Choomfie is a message menu command", () => {

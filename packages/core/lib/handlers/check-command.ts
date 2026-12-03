@@ -34,7 +34,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { join } from "node:path";
-import { brainChoices, brainLabel, CLAUDE_BRAIN, getBrain, listBrainIds } from "@choomfie/shared";
+import { BOT_PLACES, brainChoices, brainLabel, CLAUDE_BRAIN, getBrain, listBrainIds } from "@choomfie/shared";
 import { isOwner } from "../access.ts";
 import { chunkForDiscord, decideRoute, dispatchToBrain, latestBoardIn, NO_MENTIONS, parentChannelId, resolveBrainId, type SendableChannel } from "../brain-router.ts";
 import { delegate } from "../delegate.ts";
@@ -218,6 +218,7 @@ async function runCheck(
 }
 
 registerCommand("check", {
+  where: BOT_PLACES,
   data: {
     ...new SlashCommandBuilder()
       .setName("check")
@@ -260,6 +261,7 @@ registerCommand("check", {
 const menuTargets = new Map<string, { message: ThreadMessage; at: number }>();
 
 registerMessageMenu(CHECK_MENU_NAME, {
+  where: BOT_PLACES,
   data: new ContextMenuCommandBuilder().setName(CHECK_MENU_NAME).setType(ApplicationCommandType.Message).toJSON(),
   handler: async (interaction, ctx) => {
     if (!isOwner(ctx, interaction.user.id)) {

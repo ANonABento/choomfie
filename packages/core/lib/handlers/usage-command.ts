@@ -16,7 +16,7 @@ import {
   MessageFlags,
   SlashCommandBuilder,
 } from "discord.js";
-import { ANYWHERE, CLAUDE_BRAIN, getBrain, listBrainIds, type Brain } from "@choomfie/shared";
+import { EVERYWHERE, CLAUDE_BRAIN, getBrain, listBrainIds, type Brain } from "@choomfie/shared";
 import { registerCommand } from "../register.ts";
 import {
   isDaemonMode,
@@ -275,9 +275,9 @@ registerCommand("usage", {
       .setName("usage")
       .setDescription("What every brain has used and what's left, per account — the brain here first")
       .toJSON(),
-    // Ephemeral only: fine where the bot isn't a member (group DMs).
-    ...ANYWHERE,
   },
+  // Ephemeral only: fine where the bot isn't a member (group DMs).
+  where: EVERYWHERE,
   handler: async (interaction, ctx: AppContext) => {
     const hereId = resolveBrainId(interaction.channelId, parentChannelId(interaction.channel), (id) => ctx.config.getChannelBrain(id), ctx.config.getDefaultBrain());
     const brains = listBrainIds().map((id) => getBrain(id)).filter((b): b is Brain => !!b);

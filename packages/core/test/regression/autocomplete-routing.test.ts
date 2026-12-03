@@ -77,6 +77,7 @@ describe("autocomplete routing", () => {
 
   test("a suggester that throws still responds, rather than hanging the picker", async () => {
     registerCommand("autocomplete-boom", {
+      where: ["server", "dm"],
       data: { name: "autocomplete-boom", description: "test" } as never,
       handler: async () => {},
       autocomplete: async () => {

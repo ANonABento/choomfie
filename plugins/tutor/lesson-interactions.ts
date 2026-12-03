@@ -16,7 +16,7 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from "discord.js";
-import { registerCommand, registerButtonHandler } from "@choomfie/shared";
+import { BOT_PLACES, registerCommand, registerButtonHandler } from "@choomfie/shared";
 import { getLessonDB } from "./core/lesson-db-instance.ts";
 import { getActiveModule } from "./core/session.ts";
 import {
@@ -426,6 +426,7 @@ async function sendNextExercise(
 // --- Slash Commands ---
 
 registerCommand("lesson", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("lesson")
     .setDescription("Start or continue your active tutor lesson")
@@ -500,6 +501,7 @@ registerCommand("lesson", {
 });
 
 registerCommand("progress", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("progress")
     .setDescription("Show your learning progress")

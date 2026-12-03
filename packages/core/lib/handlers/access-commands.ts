@@ -16,7 +16,7 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { ANYWHERE } from "@choomfie/shared";
+import { EVERYWHERE } from "@choomfie/shared";
 import { registerCommand } from "../register.ts";
 import { saveAccess } from "../context.ts";
 import { requireOwner } from "./shared.ts";
@@ -134,11 +134,11 @@ registerCommand("access", {
           .addUserOption((o) => o.setName("user").setDescription("User to remove").setRequired(true)),
       )
       .toJSON(),
-    // Usable in group DMs: that's where a friend clicking 💬 Reply needs letting
-    // in, and the user picker there lists the group. Still owner-only, and every
-    // reply is ephemeral, so the group never sees it.
-    ...ANYWHERE,
   },
+  // Usable in group DMs: that's where a friend clicking 💬 Reply needs letting
+  // in, and the user picker there lists the group. Still owner-only, and every
+  // reply is ephemeral, so the group never sees it.
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     if (await requireOwner(interaction, ctx)) return;
     switch (interaction.options.getSubcommand()) {

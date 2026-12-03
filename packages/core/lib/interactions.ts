@@ -40,7 +40,7 @@ export {
   type CommandHandler,
 } from "./register.ts";
 
-import { buttonHandlers, modalHandlers, commands, messageMenus } from "@choomfie/shared";
+import { buttonHandlers, modalHandlers, commands, messageMenus, wrongPlace, type Place } from "@choomfie/shared";
 
 // --- Error-safe interaction wrapper ---
 
@@ -74,6 +74,22 @@ async function safeHandle(
       console.error(`${label}: couldn't report the error: ${errorMessage(e2)}`);
     }
   }
+}
+
+/**
+ * Discord only lists a command where its `where` allows, but a client with a
+ * stale command list can still send one from elsewhere: refuse it here, in
+ * one place, so no handler needs its own "not in a DM" check.
+ */
+async function refuseOrRun(
+  interaction: ChatInputCommandInteraction | MessageContextMenuCommandInteraction,
+  name: string,
+  where: readonly Place[],
+  run: () => Promise<void>
+) {
+  const refusal = wrongPlace(name, where, interaction);
+  if (!refusal) return run();
+  await interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
 }
 
 // --- Main router ---
@@ -111,7 +127,7 @@ export async function handleInteraction(
     const cmd = commands.get(interaction.commandName);
     if (cmd) {
       await safeHandle(interaction, `Command(${interaction.commandName})`, () =>
-        cmd.handler(interaction, ctx)
+        refuseOrRun(interaction, `/${interaction.commandName}`, cmd.where, () => cmd.handler(interaction, ctx))
       );
     }
     return;
@@ -121,7 +137,7 @@ export async function handleInteraction(
     const menu = messageMenus.get(interaction.commandName);
     if (menu) {
       await safeHandle(interaction, `Menu(${interaction.commandName})`, () =>
-        menu.handler(interaction, ctx)
+        refuseOrRun(interaction, interaction.commandName, menu.where, () => menu.handler(interaction, ctx))
       );
     }
     return;
