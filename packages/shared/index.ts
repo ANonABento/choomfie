@@ -159,6 +159,7 @@ export {
   askBrain,
   DELEGATION_DEPTH,
   MAX_DELEGATION_DEPTH,
+  NO_LOCAL_TOOLS,
   type Capability,
   type AskRequest,
   type AskResult,

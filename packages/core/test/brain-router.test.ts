@@ -97,6 +97,24 @@ describe("chunkForDiscord", () => {
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(500);
     expect(chunks.join("\n").replace(/\s+/g, " ")).toBe(long.replace(/\s+/g, " ").trim());
   });
+
+  test("a lead-in line moves to the next chunk with its list", () => {
+    const text = `${Array.from({ length: 12 }, (_, i) => `- point ${i} ${"x".repeat(30)}`).join("\n")}\nWhy it's a poor fit:\n${"- reason ".repeat(20)}`;
+    const [first, second] = chunkForDiscord(text, 520);
+    expect(first.trim().endsWith(":")).toBe(false);
+    expect(second).toStartWith("Why it's a poor fit:");
+  });
+
+  test("a code block cut in two is closed and reopened", () => {
+    const code = Array.from({ length: 60 }, (_, i) => `print(${i})`).join("\n");
+    const chunks = chunkForDiscord(`Run this:\n\n\`\`\`python\n${code}\n\`\`\``, 400);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.length).toBeLessThanOrEqual(400);
+      expect((c.match(/^```/gm) ?? []).length % 2).toBe(0);
+    }
+    expect(chunks[1]).toStartWith("```python\n");
+  });
 });
 
 describe("dispatchToBrain", () => {

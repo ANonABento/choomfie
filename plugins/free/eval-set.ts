@@ -90,6 +90,9 @@ export const EVAL_SET: EvalCase[] = [
   { text: "update homebrew and all my packages", bucket: "local" },
 
   // research
+  { text: "https://www.lumine2-ai.org/, possible to run this quantizied and offloaded with windows or linux 5060ti 16gb variant 32gb ram to play competitive games like league", bucket: "research", alt: "quality" },
+  { text: "would this run on a raspberry pi 5 https://github.com/someone/tiny-llm", bucket: "research", alt: "quality" },
+  { text: "can i self host this on my nas or is it cloud only https://immich.app", bucket: "research", alt: "chat" },
   { text: "what's the weather in toronto tomorrow", bucket: "research" },
   { text: "who is the current prime minister of the uk", bucket: "research", alt: "chat" },
   { text: "what are people saying about the new zelda game", bucket: "research" },

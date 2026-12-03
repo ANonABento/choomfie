@@ -49,6 +49,7 @@ import {
 import {
   framePrompt,
   getBrain,
+  NO_LOCAL_TOOLS,
   isQuotaReached,
   mediaKindOf,
   brainsWith,
@@ -71,6 +72,29 @@ const LISTEN_MODEL_TIMEOUT_MS = 20_000;
 export const FREE_BRAIN = "free";
 /** Known API providers: one with no key is unavailable, not a brain to look for. */
 /** Added to the system prompt only when tool work fell to a text model. */
+/**
+ * Buckets that are questions, answered in text. A web member gets them in its
+ * light `chat` mode when it has one (Waymond's default `auto` frame is an
+ * engineering agent's playbook: library reads, research, task lists).
+ */
+const QUESTION_BUCKETS = new Set(["chat", "quality", "code", "research", "vision", "long"]);
+/** The member mode for plain questions. */
+export const CHAT_MODE = "chat";
+
+/**
+ * The mode a web member's chat should be in for this message: yours
+ * (`/mode`) first; a question → its light `chat` mode; a bucket the member
+ * has a mode for (`agentic` has none: Waymond's default decides) → that;
+ * no classification (a held chat, a hand-off) → leave it as it is.
+ */
+export function modeForMember(brain: Pick<Brain, "modes">, d: { pinnedMode?: string; bucket: string }, current: string | null): string | null {
+  if (d.pinnedMode) return d.pinnedMode;
+  const has = (id: string) => !!brain.modes?.some((m) => m.id === id);
+  if (QUESTION_BUCKETS.has(d.bucket)) return has(CHAT_MODE) ? CHAT_MODE : current;
+  if (d.bucket === "agentic") return has(d.bucket) ? d.bucket : null;
+  return has(d.bucket) ? d.bucket : current;
+}
+
 const NO_TOOLS_FRAME = "You can't make images or files, run code, or browse here. If the request needs that, say so in a sentence and offer what you can do in text instead.";
 const clipNote = (s: string) => {
   const one = s.replace(/\s+/g, " ").trim();
@@ -360,8 +384,10 @@ export function createFreeBrain(deps: FreeBrainDeps, ctx: PluginContext): Brain 
   async function answerWithBrain(brain: Brain, message: BrainMessage, chatId: string, framed: string, d: Decision): Promise<Answer> {
     // The member's own chat at this location: put it in the mode this message wants.
     const own = chats!.current(message.chatKey, brain.id, message.content);
-    const want = d.pinnedMode ?? (brain.modes?.some((m) => m.id === d.bucket) ? d.bucket : own.mode);
+    const want = modeForMember(brain, d, own.mode);
     if (chats!.setMode && own.mode !== want) chats!.setMode(own.id, want);
+    // Only work that needs this Mac gets the `#!run` guide.
+    if (d.bucket !== "local") message = { ...message, meta: { ...message.meta, [NO_LOCAL_TOOLS]: "true" } };
 
     const since = transcript.lastAnsweredBy(chatId, brain.id);
     const summary = transcript.summary(chatId);

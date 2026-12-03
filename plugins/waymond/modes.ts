@@ -88,6 +88,15 @@ Then decide:
 ${TASKS}]`,
   },
   {
+    // What the free brain uses for questions it routes here. Short on purpose:
+    // `auto`'s playbook (library reads, research, plans, task lists) made a
+    // one-line hardware question come back as a report with a task to run.
+    id: "chat",
+    label: "Chat",
+    description: "Quick answers in a Discord chat: short, conversational, sources inline — what free uses for questions",
+    frame: `[chat mode — you're answering in a Discord chat. Answer directly: the answer in the first line, then only the detail that matters, as a few short paragraphs or bullets, under ~1500 characters unless asked for depth. web_search when it needs current or specific facts and link sources inline as [name](url). No headings, sources list, plan, task list or "Assumptions" section. Don't read your library or workspace or run code unless the question needs it. Never quiz the user or turn it into a learning pursuit. Plain, friendly tone.]`,
+  },
+  {
     id: "code",
     label: "Code",
     description: "Coding agent: edits a GitHub repo in its sandbox, runs the tests, hands back a patch",

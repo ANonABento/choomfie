@@ -162,10 +162,36 @@ describe("keeping a group-DM conversation going", () => {
     expect(i.calls[1].body.content).toBe("more");
   });
 
-  test("a header that won't fit goes in its own message", async () => {
+  test("a header that won't fit with the answer shares a message with its start; buttons go on the rest", async () => {
     const i = fakeInteraction();
-    await interactionChannel(i, { header: questionHeader("a", "q") }).send({ content: "x".repeat(1999) });
-    expect(i.calls.map((c) => c.body.content)).toEqual(["> **a:** q", "x".repeat(1999)]);
+    const text = `${"word ".repeat(300)}\n\n${"more ".repeat(100)}`.trim();
+    await interactionChannel(i, { header: questionHeader("a", "q"), replyButton: true }).send({ content: text, components: choiceRows(["ok"]) });
+    const posts = i.calls.filter((c) => typeof c.body.content === "string");
+    expect(posts).toHaveLength(2);
+    expect(posts[0].body.content).toStartWith("> **a:** q\nword word");
+    expect(posts[1].body.content).toBe("more ".repeat(100).trim());
+    expect(ids(posts[1].body)).toEqual(["brain:choice:0", REPLY_BUTTON_ID]);
+  });
+
+  test("💬 Reply sits only under an answer's latest message: it moves off the one before", async () => {
+    const i = fakeInteraction();
+    const ch = interactionChannel(i, { replyButton: true });
+    await ch.send({ content: "part one" });
+    await ch.send({ content: "part two" });
+    expect(i.calls.map((c) => c.kind)).toEqual(["edit", "followUp", "edit"]);
+    expect(ids(i.calls[1].body)).toEqual([REPLY_BUTTON_ID]);
+    expect(i.calls[2].body).toEqual({ message: "m1", components: [] });
+  });
+
+  test("link previews are off for answers with links, on for a lone link, and kept with ephemeral", async () => {
+    const i = fakeInteraction();
+    const ch = interactionChannel(i, { ephemeral: true });
+    await postBrainReply(ch, "tb", "gdm", { text: "see [repo](https://github.com/a/b)" });
+    await ch.send({ content: "https://klipy.com/gif/1" });
+    await postBrainReply(ch, "tb", "gdm", { text: "see https://x.dev" });
+    expect(i.calls[0].body.flags).toBe(MessageFlags.SuppressEmbeds);
+    expect(i.calls[1].body.flags).toBe(MessageFlags.Ephemeral);
+    expect(i.calls[2].body.flags).toBe(MessageFlags.SuppressEmbeds | MessageFlags.Ephemeral);
   });
 
   test("long questions are shortened in the header", () => {

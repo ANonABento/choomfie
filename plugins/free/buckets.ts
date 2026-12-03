@@ -116,7 +116,7 @@ export const BUCKETS: Bucket[] = [
     id: "agentic",
     label: "Do the work",
     description:
-      "asks the assistant to DO something with tools in the cloud, not just answer in text: change a GitHub repo; build an app or a website; a 3D/CAD part; browse sites; multi-step tasks",
+      "asks the assistant to DO something with tools in the cloud, not just answer in text: change a GitHub repo; build an app or a website; a 3D/CAD part; browse sites; multi-step tasks. Asking WHETHER something can be done or would work (\"can I run this on my PC\", a link with a question about it) is a question, not a job",
     need: "strong",
     examples: [
       "add a login page to my github repo and open a PR",
@@ -156,7 +156,7 @@ export const BUCKETS: Bucket[] = [
     id: "research",
     label: "Research",
     description:
-      "needs current or sourced information from the web: news, today's prices, recent releases, looking something up, citations",
+      "needs current or sourced information from the web: news, today's prices, recent releases, looking something up, citations, what a linked project or page is, whether something works or runs on given hardware",
     need: "strong",
     // Gemini searches Google for free; Waymond (paid credits) after it.
     examples: [
@@ -170,6 +170,8 @@ export const BUCKETS: Bucket[] = [
       "search for reviews of the new macbook",
       "what happened in the election today",
       "is there a recall on my car model",
+      "https://example.com/new-model can my 4070 run this locally?",
+      "is this tool any good or is it a scam https://example.org",
     ],
     brains: ["gemini-web", "waymond"],
   },

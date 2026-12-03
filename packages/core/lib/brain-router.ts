@@ -37,7 +37,7 @@ import { join } from "node:path";
 import type { BrainAccess } from "./config.ts";
 import type { AppContext } from "./types.ts";
 import { onReplySent } from "./typing.ts";
-import { tablesForDiscord } from "./discord-markdown.ts";
+import { chunkForDiscord, previewFlags } from "./discord-markdown.ts";
 import { getBrainRelay } from "./ask-relay.ts";
 import { findPatch, offerPatch } from "./patch-pr.ts";
 import { takeChatNotes } from "./chat-notes.ts";
@@ -96,22 +96,7 @@ export function decideRoute(input: RouteInput): RouteDecision {
   return brain ? { kind: "brain", brain } : { kind: "unavailable", brainId };
 }
 
-const DISCORD_LIMIT = 2000;
-
-/** Rewrite what Discord can't render (tables), then split on paragraph/line boundaries where possible, hard-cut otherwise. */
-export function chunkForDiscord(text: string, limit = DISCORD_LIMIT): string[] {
-  const chunks: string[] = [];
-  let rest = tablesForDiscord(text).trim();
-  while (rest.length > limit) {
-    const window = rest.slice(0, limit);
-    const cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"));
-    const at = cut > limit / 2 ? cut : limit;
-    chunks.push(rest.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
-  }
-  if (rest) chunks.push(rest);
-  return chunks;
-}
+export { chunkForDiscord, previewFlags } from "./discord-markdown.ts";
 
 export interface SendableChannel {
   send(options: {
@@ -121,6 +106,8 @@ export interface SendableChannel {
     components?: unknown[];
     embeds?: unknown[];
     allowedMentions?: { parse: never[]; repliedUser?: boolean };
+    /** Message flags: `SuppressEmbeds` (`previewFlags`). */
+    flags?: number;
   }): Promise<{ id: string } | unknown>;
 }
 
@@ -547,6 +534,7 @@ export async function postBrainReply(
     const sent = await channel.send({
       allowedMentions: NO_MENTIONS,
       content: chunks[i],
+      ...previewFlags(chunks[i]),
       ...(i === 0 && replyTo ? { reply: { messageReference: replyTo } } : {}),
       ...(last && firstFiles ? { files: attach(firstFiles) } : {}),
       ...(last && choices.length ? { components: choiceRows(choices) } : {}),

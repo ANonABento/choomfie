@@ -326,6 +326,12 @@ export async function askBrain(req: AskRequest): Promise<AskResult> {
 /** Delegation depth on a message: 0 for the owner's own. */
 export const DELEGATION_DEPTH = "delegation_depth";
 export const MAX_DELEGATION_DEPTH = 2;
+/**
+ * Set by a router brain (free) on a message it hands to a web brain that
+ * doesn't need this Mac: no `#!run` guide or reminder rides along. A web
+ * brain used directly (`/brain gemini-web`) still gets them for the owner.
+ */
+export const NO_LOCAL_TOOLS = "no_local_tools";
 
 /** Brains only ever see one account, so say who's talking when it isn't the owner. */
 export function framePrompt(content: string, meta: Record<string, string>): string {
