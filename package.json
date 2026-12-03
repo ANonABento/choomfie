@@ -24,7 +24,8 @@
     "webbrain": "bun packages/webbrain/cli.ts",
     "activity:dev": "bun plugins/activity/server/dev.ts",
     "apibrain": "bun packages/apibrain/cli.ts",
-    "context": "bun packages/core/scripts/context.ts"
+    "context": "bun packages/core/scripts/context.ts",
+    "command-places": "bun packages/core/scripts/command-places.ts"
   },
   "lint-staged": {
     "*.ts": "eslint --fix"

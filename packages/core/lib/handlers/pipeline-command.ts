@@ -8,7 +8,7 @@
  */
 
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-import { AUTOCOMPLETE_LIMIT } from "@choomfie/shared";
+import { AUTOCOMPLETE_LIMIT, BOT_PLACES } from "@choomfie/shared";
 import { registerCommand } from "../register.ts";
 import { requireOwner } from "./shared.ts";
 import { startCardJob } from "../pipelines/index.ts";
@@ -34,6 +34,7 @@ async function start(ctx: AppContext, name: string, chatId: string): Promise<str
 }
 
 registerCommand("pipeline", {
+  where: BOT_PLACES,
   data: {
     ...new SlashCommandBuilder()
       .setName("pipeline")

@@ -27,7 +27,7 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
-  ANYWHERE,
+  EVERYWHERE,
   AUTOCOMPLETE_LIMIT,
   CHAT_TITLE_MAX,
   CLAUDE_BRAIN,
@@ -164,8 +164,8 @@ registerCommand("resume", {
         o.setName("chat").setDescription("Resume this chat — search by title, any brain").setAutocomplete(true)
       )
       .toJSON(),
-    ...ANYWHERE,
   },
+  where: EVERYWHERE,
   // Local SQLite only — no network, well inside Discord's 3s.
   autocomplete: async (interaction, ctx) => {
     if (!isOwner(ctx, interaction.user.id)) return interaction.respond([]);

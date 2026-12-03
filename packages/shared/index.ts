@@ -116,8 +116,15 @@ export {
   messageMenus,
   registerMessageMenu,
   AUTOCOMPLETE_LIMIT,
-  GUILD_INSTALL_ONLY,
-  ANYWHERE,
+  PLACES,
+  EVERYWHERE,
+  BOT_PLACES,
+  installFor,
+  placeOf,
+  placesText,
+  wrongPlace,
+  commandPlaces,
+  placesTable,
 } from "./interactions.ts";
 export type {
   ButtonHandler,
@@ -128,6 +135,7 @@ export type {
   MessageMenuDef,
   MessageMenuHandler,
   AnyCommandBody,
+  Place,
 } from "./interactions.ts";
 
 // Brains (alternative Discord responders)

@@ -17,7 +17,7 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import type { AppContext } from "./types.ts";
-import { ANYWHERE, AUTOCOMPLETE_LIMIT, CLAUDE_BRAIN, getBrain } from "@choomfie/shared";
+import { AUTOCOMPLETE_LIMIT, BOT_PLACES, CLAUDE_BRAIN, EVERYWHERE, getBrain } from "@choomfie/shared";
 import { brainAt, chatStateLines, liveChat } from "./chats/here.ts";
 import { parentChannelId, resolveBrainId } from "./brain-router.ts";
 import { VERSION } from "./version.ts";
@@ -113,6 +113,7 @@ async function cancelReminder(interaction: ChatInputCommandInteraction, ctx: App
 }
 
 registerCommand("remind", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("remind")
     .setDescription("Set, list, or cancel reminders")
@@ -144,6 +145,7 @@ registerCommand("remind", {
 
 // /memory list|search|save|forget — memories in one place
 registerCommand("memory", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("memory")
     .setDescription("List, search, save, or forget memories")
@@ -251,6 +253,7 @@ registerCommand("memory", {
 
 // /help — show all commands and capabilities
 registerCommand("help", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show all commands and what I can do")
@@ -353,6 +356,7 @@ registerCommand("help", {
 
 // /github <subcommand>
 registerCommand("github", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("github")
     .setDescription("Check GitHub status")
@@ -425,9 +429,9 @@ registerCommand("status", {
       .setName("status")
       .setDescription("Show bot status and stats, and who answers here")
       .toJSON(),
-    // DMs and group DMs too: it's how you see which brain holds a chat there.
-    ...ANYWHERE,
   },
+  // DMs and group DMs too: it's how you see which brain holds a chat there.
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     const stats = ctx.memory.getStats();
     const uptime = ctx.startedAt ? formatDuration(Date.now() - ctx.startedAt) : "unknown";
@@ -537,6 +541,7 @@ registerCommand("status", {
 
 // /persona list|switch|new — personas in one place
 registerCommand("persona", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("persona")
     .setDescription("List, switch, or create personas")
@@ -607,6 +612,7 @@ registerCommand("persona", {
 
 // /config — view and change runtime settings (owner only)
 registerCommand("config", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("config")
     .setDescription("View or change settings (owner only)")
@@ -730,9 +736,9 @@ registerCommand("model", {
       o.setName("everywhere").setDescription("Change the default for every chat instead of this one")
     )
     .toJSON(),
-    // `/model auto` releases a chat another brain holds: needed wherever such a chat can be (group DMs too).
-    ...ANYWHERE,
   },
+  // `/model auto` releases a chat another brain holds: needed wherever such a chat can be (group DMs too).
+  where: EVERYWHERE,
   autocomplete: async (interaction, ctx) => {
     const here = brainAt(interaction, ctx);
     const brain = getBrain(here);
@@ -817,6 +823,7 @@ registerCommand("model", {
 
 // /plugins — list, enable, disable plugins (owner only)
 registerCommand("plugins", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("plugins")
     .setDescription("Manage plugins (owner only)")
@@ -946,6 +953,7 @@ registerCommand("plugins", {
 
 // /voice setup — interactive provider wizard (owner only)
 registerCommand("voice", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("voice")
     .setDescription("Voice plugin setup and status (owner only)")

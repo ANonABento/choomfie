@@ -11,6 +11,7 @@ import { registerCommand } from "../../lib/register.ts";
 
 test("a failing error reply is logged, not thrown", async () => {
   registerCommand("error-reply-boom", {
+    where: ["server", "dm"],
     data: { name: "error-reply-boom", description: "test" } as never,
     handler: async () => {
       throw new Error("handler failed");

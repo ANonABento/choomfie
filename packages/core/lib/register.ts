@@ -29,6 +29,7 @@ import {
   registerCommand as registerSharedCommand,
   registerMessageMenu as registerSharedMessageMenu,
   type PluginContext,
+  type Place,
 } from "@choomfie/shared";
 import type { AppContext } from "./types.ts";
 
@@ -74,6 +75,8 @@ export function registerCommand(
   name: string,
   def: {
     data: RESTPostAPIChatInputApplicationCommandsJSONBody;
+    /** Where it works: `EVERYWHERE`, `BOT_PLACES` or a list of places. */
+    where: readonly Place[];
     handler: CommandHandler;
     autocomplete?: AutocompleteHandler;
   }
@@ -81,6 +84,7 @@ export function registerCommand(
   const { autocomplete } = def;
   registerSharedCommand(name, {
     data: def.data,
+    where: def.where,
     handler: (interaction, ctx) => def.handler(interaction, asAppContext(ctx)),
     ...(autocomplete
       ? {
@@ -99,10 +103,11 @@ export type MessageMenuHandler = (
 /** A right-click → Apps command on a message. `name` is what Discord shows. */
 export function registerMessageMenu(
   name: string,
-  def: { data: RESTPostAPIContextMenuApplicationCommandsJSONBody; handler: MessageMenuHandler }
+  def: { data: RESTPostAPIContextMenuApplicationCommandsJSONBody; where: readonly Place[]; handler: MessageMenuHandler }
 ) {
   registerSharedMessageMenu(name, {
     data: def.data,
+    where: def.where,
     handler: (interaction, ctx) => def.handler(interaction, asAppContext(ctx)),
   });
 }

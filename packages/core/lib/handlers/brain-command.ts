@@ -31,7 +31,7 @@ import {
   type ButtonInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { ANYWHERE, brainChoices, brainLabel, CLAUDE_BRAIN, getBrain, isBrainId, listBrainIds, unknownBrainText } from "@choomfie/shared";
+import { EVERYWHERE, brainChoices, brainLabel, CLAUDE_BRAIN, getBrain, isBrainId, listBrainIds, unknownBrainText } from "@choomfie/shared";
 import { join } from "node:path";
 import { botIsAbsent, interactionChannel, rememberBrainRelay, settleAskRelays } from "../ask-relay.ts";
 import { registerButtonHandler, registerCommand } from "../register.ts";
@@ -126,9 +126,9 @@ registerCommand("brain", {
           .setDescription("Give the new brain the conversation so far (default on; /clear starts fresh)")
       )
       .toJSON(),
-    // Usable in group DMs (user install), so /choomfie there can be pointed at a brain.
-    ...ANYWHERE,
   },
+  // Usable in group DMs (user install), so /choomfie there can be pointed at a brain.
+  where: EVERYWHERE,
   // Lists only brains actually loaded right now — in-memory, well inside 3s.
   autocomplete: async (interaction) => {
     const typed = interaction.options.getFocused();
@@ -230,8 +230,8 @@ registerCommand("stop", {
       .setName("stop")
       .setDescription("Interrupt the reply in progress in this channel (owner only)")
       .toJSON(),
-    ...ANYWHERE,
   },
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     if (await requireOwner(interaction, ctx)) return;
     const channelId = interaction.channelId;
@@ -690,9 +690,9 @@ registerCommand("restart", {
       .setName("restart")
       .setDescription("Restart Choomfie on the code on disk; says first what it would cut off (owner only)")
       .toJSON(),
-    // Every reply is ephemeral through the interaction, so it works where the bot isn't a member (a group DM).
-    ...ANYWHERE,
   },
+  // Every reply is ephemeral through the interaction, so it works where the bot isn't a member (a group DM).
+  where: EVERYWHERE,
   handler: (interaction, ctx) => handleRestart(interaction, false, ctx),
 });
 

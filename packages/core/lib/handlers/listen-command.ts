@@ -43,6 +43,8 @@ export function listenStatusText(ctx: AppContext, channelId: string, parentId: s
 }
 
 registerCommand("listen", {
+  // Servers only: a DM already answers every message, and in a group DM the bot sees none.
+  where: ["server"],
   data: new SlashCommandBuilder()
     .setName("listen")
     .setDescription("Always-on: follow this channel without an @mention (owner only)")
@@ -63,9 +65,6 @@ registerCommand("listen", {
     const sub = interaction.options.getSubcommand();
 
     if (sub === "status") return void (await reply(listenStatusText(ctx, channelId, parentId)));
-    if (!interaction.guildId || interaction.channel?.isDMBased()) {
-      return void (await reply("Always-on is for server channels and threads — in a DM every message is answered already."));
-    }
     if (sub === "off") {
       ctx.config.setListen(channelId, null);
       getListener(ctx).drop(channelId);

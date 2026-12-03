@@ -134,6 +134,7 @@ Shapes and constraints that don't announce themselves. Getting one wrong compile
 - **AppContext-typed wrappers live in `packages/core/lib/register.ts` — handler modules import from there, never from `interactions.ts`.** Keeping them separate is what prevents the import cycle: handlers need `registerX` at import time, and the router needs the handlers.
 - Dispatch (`handleInteraction`, `safeHandle`) lives in `lib/interactions.ts` and has no import side effects. Call `registerAllHandlers()` once at boot — done in `worker.ts` and `scripts/deploy-commands.ts`.
 - **Autocomplete is the exception to `safeHandle()`.** An AutocompleteInteraction has no `reply()`/`editReply()`, only `respond()`, so routing it through `safeHandle` throws inside the error handler. Its own catch responds with an empty list. Suggesters get 3 seconds and one response: synchronous work over in-memory data, never a network call.
+- **Every command declares `where` it works** (`server` / `dm` / `group`, or `EVERYWHERE` / `BOT_PLACES`); it's required. Discord's install settings come from it and dispatch refuses anything else — don't add "not in a DM" checks to handlers. `group` means the bot isn't in the chat (answer through the interaction). The table in docs/commands.md is generated: `bun run command-places --write`.
 - Discord requires a response within 3 seconds — `deferReply()` for async work. `showModal()` must be the first response to an interaction (cannot defer first).
 
 **Slash command deployment**

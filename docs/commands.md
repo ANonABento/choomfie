@@ -23,6 +23,44 @@ Discord interactions (buttons, slash commands, modals) use a split architecture:
 - Access control: `/persona switch|new`, `/memory save|forget` are owner-only via `requireOwner()`
 - **Fewer commands, verbs as subcommands.** Each area is one command (`/remind`, `/memory`, `/persona`, `/access`), and anything that depends on who answers a channel (`/brain`, `/stop`, `/clear`, `/compact`, `/status`) works the same whatever the brain — the handler resolves the channel's brain once. Discord can't show different commands per channel, so per-brain command lists aren't possible; per-brain *behaviour* is.
 
+### Where each command works
+
+Every command says where it works with a required `where` (`registerCommand(name, { data, where, handler })`, places from `@choomfie/shared`): `server` (a server channel or thread the bot is in), `dm` (the bot's DM), `group` (a group DM, or a server without the bot: there only through the owner's user install, seeing no messages, answering through the interaction — `botIsAbsent`). `EVERYWHERE` and `BOT_PLACES` (server + DM) cover most; leaving it out is a type error. `getCommandDefs` derives Discord's `contexts` and `integration_types` from it (only `group` commands are user-installable, so ticking User Install can't expose the rest), and dispatch refuses a command used anywhere else with one standard line, so handlers carry no "not in a DM" checks of their own. Checks about the channel *type* stay in the handler (`/brain threads:` needs a server text channel, not a thread).
+
+Generated from the code (`bun run command-places --write`; a test fails when it's stale):
+
+<!-- command-places:start -->
+| Command | Servers | Bot DM | Group DMs |
+|---|:-:|:-:|:-:|
+| `/access` | ✅ | ✅ | ✅ |
+| `/brain` | ✅ | ✅ | ✅ |
+| `/check` | ✅ | ✅ | — |
+| `/choomfie` | ✅ | ✅ | ✅ |
+| `/clear` | ✅ | ✅ | ✅ |
+| `/compact` | ✅ | ✅ | ✅ |
+| `/config` | ✅ | ✅ | — |
+| `/github` | ✅ | ✅ | — |
+| `/help` | ✅ | ✅ | — |
+| `/lesson` | ✅ | ✅ | — |
+| `/listen` | ✅ | — | — |
+| `/memory` | ✅ | ✅ | — |
+| `/mode` | ✅ | ✅ | ✅ |
+| `/model` | ✅ | ✅ | ✅ |
+| `/persona` | ✅ | ✅ | — |
+| `/pipeline` | ✅ | ✅ | — |
+| `/plugins` | ✅ | ✅ | — |
+| `/progress` | ✅ | ✅ | — |
+| `/remind` | ✅ | ✅ | — |
+| `/restart` | ✅ | ✅ | ✅ |
+| `/resume` | ✅ | ✅ | ✅ |
+| `/status` | ✅ | ✅ | ✅ |
+| `/stop` | ✅ | ✅ | ✅ |
+| `/usage` | ✅ | ✅ | ✅ |
+| `/voice` | ✅ | ✅ | — |
+| **Ask Choomfie** (menu) | ✅ | ✅ | ✅ |
+| **Check with…** (menu) | ✅ | ✅ | — |
+<!-- command-places:end -->
+
 ### Slash Commands
 
 Defined in `packages/core/lib/commands.ts`, deployed via `packages/core/scripts/deploy-commands.ts`:
@@ -69,7 +107,7 @@ A **location** is a thread, channel, DM or group DM (its `channelId`). A **chat*
 
 A bot can't join a group DM, but a **user-installed** app can be used there. Setup, once, in the Developer Portal: your app → **Installation** → tick **User Install**, add the `applications.commands` scope under its default install settings, then open the install link and choose **Add to My Apps**.
 
-Only `/choomfie`, the **Ask Choomfie** menu, `/access`, `/brain`, `/status`, `/model`, `/mode`, `/clear`, `/compact`, `/resume`, `/stop`, `/restart` and `/usage` are user-installable (`ANYWHERE` in `@choomfie/shared`). Every other command is deployed with explicit `integration_types: [GuildInstall]` / `contexts: [Guild, BotDM]` (`GUILD_INSTALL_ONLY`, applied in `getCommandDefs`) — left unset, Discord would fall back to the app's install types and enabling User Install would make every owner command usable from any chat.
+Only commands whose `where` includes `group` are user-installable (see **Where each command works** above). Every other command is deployed with explicit `integration_types: [GuildInstall]` — left unset, Discord would fall back to the app's install types and enabling User Install would make every owner command usable from any chat. Always-on (`/listen`) can't work here: Discord never sends the bot a group DM's messages.
 
 There, Choomfie sees only the command text or the one right-clicked message (plus its attachments) — never the chat — and can only answer through the interaction, which Discord keeps open for **15 minutes**. `lib/ask-relay.ts` wraps the interaction as a `SendableChannel` (first send replaces the "thinking…" reply, the rest are follow-ups), so brain replies, quick-reply buttons and approval cards work unchanged. Claude gets a synthetic `ask:<interaction id>` chat id: `reply` answers through the relay, every other Discord tool returns a clear "only `reply` works here". Same gates as a typed message — allowlist, rate limit, then the chat's brain under `brainAccess` — and `/brain` works per group DM. A brain's late background results post there only while the 15 minutes last; after that they stay in the brain's own app.
 

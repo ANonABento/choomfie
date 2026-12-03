@@ -34,7 +34,7 @@ import {
   type MessageContextMenuCommandInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
-import { ANYWHERE } from "@choomfie/shared";
+import { EVERYWHERE } from "@choomfie/shared";
 import { isAllowed, isOwner } from "../access.ts";
 import { decideRoute, dispatchToBrain, parentChannelId } from "../brain-router.ts";
 import { isRateLimited } from "../conversation.ts";
@@ -200,8 +200,8 @@ registerCommand("choomfie", {
         o.setName("private").setDescription("Only you see the answer (default: everyone in the chat)")
       )
       .toJSON(),
-    ...ANYWHERE,
   },
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     const prompt = interaction.options.getString("prompt", true);
     const file = interaction.options.getAttachment("file");
@@ -222,8 +222,8 @@ const menuTargets = new Map<string, { author: string; content: string; attachmen
 registerMessageMenu(ASK_MENU_NAME, {
   data: {
     ...new ContextMenuCommandBuilder().setName(ASK_MENU_NAME).setType(ApplicationCommandType.Message).toJSON(),
-    ...ANYWHERE,
   },
+  where: EVERYWHERE,
   handler: async (interaction, ctx) => {
     if (!isAllowed(ctx, interaction.user.id)) {
       await interaction.reply({ content: NOT_ALLOWED, flags: MessageFlags.Ephemeral });
