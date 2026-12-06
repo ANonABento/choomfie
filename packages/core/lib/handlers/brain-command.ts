@@ -74,7 +74,6 @@ import { tmpdir } from "node:os";
 import { requireOwner } from "./shared.ts";
 import { carryContext } from "../handoff.ts";
 import { chatStateLines } from "../chats/here.ts";
-import type { AppContext } from "../types.ts";
 import { stopDelegations } from "../delegate.ts";
 
 function label(id: string): string {

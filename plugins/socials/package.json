@@ -6,6 +6,6 @@
   "license": "MIT",
   "dependencies": {
     "@choomfie/shared": "workspace:*",
-    "snoowrap": "^1.23.0"
+    "rettiwt-api": "^6.2.1"
   }
 }

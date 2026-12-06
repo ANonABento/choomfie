@@ -2,7 +2,7 @@
 
 Choomfie uses a plugin architecture — the core handles Discord bridging, memory, personas, and basic tools. Plugins add specialized capabilities (voice, language learning, web browsing, social media, etc.) without touching the core.
 
-> Last updated: 2026-04-30
+> The exact interfaces are in [plugin-api.md](plugin-api.md) and `packages/shared/`; when this guide and the code disagree, the code wins.
 
 ---
 
@@ -32,15 +32,12 @@ Choomfie uses a plugin architecture — the core handles Discord bridging, memor
 
 1. Make sure the plugin exists as a workspace package in `plugins/<name>/`
 2. Register it in the plugin loader map at `packages/core/lib/plugins.ts`
-3. Add it to `config.json`:
-   ```json
-   { "plugins": ["my-plugin"] }
-   ```
-4. Restart the bot
+3. Add `"@choomfie/<name>": "workspace:*"` to the root `package.json` dependencies and run `bun install`
+4. `/plugins enable <name>` in Discord (restarts the worker), or add it to `config.json`'s `plugins` array and restart
 
 ### Disable a plugin
 
-Remove it from the `plugins` array in `config.json` and restart.
+`/plugins disable <name>`, or remove it from the `plugins` array in `config.json` and restart.
 
 ---
 
@@ -118,12 +115,14 @@ const helloPlugin: Plugin = {
   async init(_ctx) {
     // Register the /greet slash command on startup
     registerCommand("greet", {
+      where: BOT_PLACES, // required: where the command works (from @choomfie/shared)
       data: new SlashCommandBuilder()
         .setName("greet")
         .setDescription("Greet someone")
         .addStringOption((opt) =>
           opt.setName("name").setDescription("Who to greet").setRequired(true),
-        ),
+        )
+        .toJSON(),
       handler: async (interaction, _ctx) => {
         const name = interaction.options.getString("name", true);
         await interaction.reply(`Hello, ${name}! 👋`);
@@ -159,13 +158,7 @@ const PLUGIN_PACKAGES: Record<string, string> = {
 };
 ```
 
-Also add a TypeScript path alias in `tsconfig.json`:
-
-```json
-"paths": {
-  "@choomfie/hello": ["plugins/hello/index.ts"]
-}
-```
+Then make the package resolvable: add `"@choomfie/hello": "workspace:*"` to the root `package.json` dependencies and run `bun install`. (A `tsconfig.json` path alias is not needed; the newer plugins have none.)
 
 ### Step 5 — Enable and test
 
@@ -198,7 +191,7 @@ const myPlugin: Plugin = {
   // Optional — extra Discord gateway intents
   intents: [GatewayIntentBits.GuildVoiceStates],
 
-  // Optional — tool names non-owner users may call
+  // Optional — tool names meant for non-owner users (declared, not enforced yet)
   userTools: ["my_tool"],
 
   // Optional — runs once after Discord connects
@@ -225,21 +218,23 @@ export default myPlugin;
 | `tools` | `ToolDef[]` | No | MCP tools — auto-registered, callable by Claude |
 | `instructions` | `string[]` | No | Lines appended to the MCP system prompt |
 | `intents` | `GatewayIntentBits[]` | No | Extra Discord intents merged into the client |
-| `userTools` | `string[]` | No | Plugin tools that non-owner users can call |
+| `userTools` | `string[]` | No | Plugin tools meant for non-owner users — declared only, nothing enforces it yet |
 | `init` | `(ctx) => Promise<void>` | No | Called once after Discord ready |
-| `onMessage` | `(msg, ctx) => Promise<void>` | No | Hook into every message |
+| `onMessage` | `(msg, ctx) => Promise<void>` | No | Hook into every non-bot message |
 | `onInteraction` | `(interaction, ctx) => Promise<void>` | No | Hook into every interaction |
-| `destroy` | `() => Promise<void>` | No | Cleanup on shutdown |
+| `destroy` | `() => Promise<void>` | No | Cleanup on shutdown and on every worker restart |
 
 ---
 
 ## Lifecycle Hooks
 
+All of this happens in the worker process, which is killed and respawned on every restart ([architecture.md](architecture.md)).
+
 ```
 Startup:
   createContext()              → loads env, config, memory
   loadPlugins(config)          → reads plugins array, imports each plugin
-  createMcpServer(ctx)         → registers core + plugin tools, builds instructions
+  McpProxy                     → stands in for the MCP server; tools + instructions go to the host in `ready`
   createDiscordClient(ctx)     → merges plugin intents into Discord client
   discord.login()              → connects to Discord
   ClientReady event            → calls plugin.init(ctx) for each plugin
@@ -249,8 +244,8 @@ Runtime:
   InteractionCreate event      → calls plugin.onInteraction(interaction, ctx) for each plugin
   Tool calls from Claude       → plugin tools dispatched via same Map lookup as core tools
 
-Shutdown:
-  SIGINT / stdin close         → calls plugin.destroy() for each plugin
+Shutdown or worker restart:
+  shutdown message / signal    → calls plugin.destroy() for each plugin
 ```
 
 ### `init(ctx: PluginContext)`
@@ -263,7 +258,7 @@ Called once after `ClientReady`. Use it to:
 
 ### `onMessage(message: Message, ctx: PluginContext)`
 
-Called for every `MessageCreate` event, *before* the default Discord handler. Return early if the message is not relevant to your plugin. Example (from the tutor plugin):
+Called for every non-bot `MessageCreate` event, *before* the default Discord handler. Return early if the message is not relevant to your plugin. Example (from the tutor plugin):
 
 ```typescript
 async onMessage(message, ctx) {
@@ -317,13 +312,13 @@ export const myTools: ToolDef[] = [
 
 Use `text()` for success responses and `err()` for error responses — both are re-exported from `@choomfie/shared`.
 
-**Tool name collisions:** The plugin loader detects duplicate tool names (within a plugin or across plugins) and skips the entire offending plugin with an error. Always use namespaced names like `voice_join`, `tutor_quiz`, etc.
+**Tool name collisions:** The plugin loader detects duplicate tool names (within a plugin or across plugins) and skips the entire offending plugin with an error. Pick names unlikely to collide (`join_voice`, `linkedin_post`).
 
 ---
 
 ## Registering Discord Interactions
 
-Interaction handlers live in `@choomfie/shared/interactions.ts` and are registered from `init()`. They bypass Claude entirely — Discord requires a response within 3 seconds, so interactions are handled directly for instant response.
+Interaction handlers live in `@choomfie/shared/interactions.ts` and are registered in the plugin's module body, so they exist before commands deploy. They bypass Claude entirely — Discord requires a response within 3 seconds, so interactions are handled directly for instant response.
 
 ### Slash Commands
 
@@ -331,14 +326,16 @@ Interaction handlers live in `@choomfie/shared/interactions.ts` and are register
 import { registerCommand } from "@choomfie/shared";
 import { SlashCommandBuilder } from "discord.js";
 
-// Call from init()
+// Module body. `where` is required: "server" | "dm" | "group", or BOT_PLACES / EVERYWHERE from @choomfie/shared
 registerCommand("mycommand", {
+  where: BOT_PLACES,
   data: new SlashCommandBuilder()
     .setName("mycommand")
     .setDescription("Does something useful")
     .addStringOption((opt) =>
       opt.setName("input").setDescription("Input value").setRequired(true),
-    ),
+    )
+    .toJSON(),
   handler: async (interaction, ctx) => {
     const input = interaction.options.getString("input", true);
     await interaction.reply({ content: `Got: ${input}`, ephemeral: true });
@@ -412,7 +409,8 @@ registerModalHandler("my-modal", async (interaction, parts, ctx) => {
 
 // Trigger modal from a slash command
 registerCommand("create", {
-  data: new SlashCommandBuilder().setName("create").setDescription("Create something"),
+  where: BOT_PLACES,
+  data: new SlashCommandBuilder().setName("create").setDescription("Create something").toJSON(),
   handler: async (interaction, _ctx) => {
     const modal = new ModalBuilder()
       .setCustomId("my-modal:create")
@@ -453,18 +451,21 @@ interface PluginContext {
   mcp?: McpTransport;        // Send MCP notifications to Claude
   discord?: Client;          // Discord.js client
   ownerUserId?: string|null; // Bot owner's Discord user ID
+  chats?: ChatsApi;          // location → conversation bindings
+  memoryContext?(): string;  // owner's core memories as prompt text
 }
 
 interface PluginConfig {
   getConfig(): ChoomfieConfig;
   getEnabledPlugins(): string[];
   getVoiceConfig(): { stt: string; tts: string; ttsSpeed?: number };
-  getSocialsConfig(): SocialsConfig | undefined;
+  getActivePersona?(): { name: string; personality: string };
 }
 
 interface McpTransport {
   notification?(msg: { method: string; params: Record<string, unknown> }): void;
   requestRestart?(reason: string, chat_id?: string): void;
+  setNotificationHandler?(schema: unknown, handler: (msg: { params: Record<string, unknown> }) => Promise<void>): void;
 }
 ```
 
@@ -535,7 +536,7 @@ Plugin errors are caught and logged — a failing plugin won't crash the bot:
 
 | Hook | Failure behavior |
 |------|-----------------|
-| `init()` | Logged to stderr, plugin skipped for this session |
+| `init()` | Logged to stderr; the plugin's tools and instructions stay registered, so guard handlers against a failed init |
 | `onMessage()` | Logged, message processing continues |
 | `onInteraction()` | Logged, interaction processing continues |
 | `destroy()` | Logged, shutdown continues |
@@ -672,11 +673,11 @@ plugins/my-plugin/
 |------|---------|
 | `packages/shared/types.ts` | `Plugin`, `ToolDef`, `ToolResult` interfaces |
 | `packages/shared/plugin-context.ts` | `PluginContext`, `PluginConfig`, `McpTransport` |
-| `packages/shared/interactions.ts` | `registerButtonHandler`, `registerModalHandler`, `registerCommand` |
+| `packages/shared/interactions.ts` | `registerButtonHandler`, `registerModalHandler`, `registerCommand`, `registerMessageMenu`, `BOT_PLACES` / `EVERYWHERE` |
 | `packages/shared/index.ts` | Everything exported from `@choomfie/shared` |
 | `packages/core/lib/plugins.ts` | Plugin loader (explicit workspace package map) |
 | `packages/core/lib/types.ts` | `AppContext` (full runtime context, extends `PluginContext`) |
 | `packages/core/lib/interactions.ts` | `handleInteraction()` — dispatches to registered handlers |
 | `packages/core/lib/tools/index.ts` | Merges plugin tools into core tool registry |
 | `packages/core/lib/discord.ts` | Merges intents, calls `init`/`onMessage`/`onInteraction` hooks |
-| `tsconfig.json` | Add path alias for new plugin packages here |
+| root `package.json` | Add `"@choomfie/<name>": "workspace:*"` for a new plugin package |

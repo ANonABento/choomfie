@@ -27,7 +27,7 @@ export interface Plugin {
 - `tools`: MCP tool definitions exposed by the plugin. Tool names must be unique across all enabled plugins.
 - `instructions`: Lines appended to the MCP system prompt when the plugin is enabled.
 - `intents`: Additional Discord gateway intents required by the plugin.
-- `userTools`: Tool names that non-owner Discord users may call. Tools omitted here are owner-only.
+- `userTools`: Tool names meant for non-owner Discord users. **Declared but not enforced**: nothing reads it at call time, and tool calls don't carry the Discord user. Treat every tool as callable by anyone on the allowlist until that lands (roadmap, security).
 - `init(ctx)`: Runs once after Discord is ready. Initialize clients, schedulers, caches, and module-level state here.
 - `onMessage(message, ctx)`: Runs for every non-bot Discord message before the default Choomfie message handler.
 - `onInteraction(interaction, ctx)`: Runs for every Discord interaction before the default interaction handler.
@@ -62,6 +62,8 @@ export interface PluginContext {
   mcp?: McpTransport;
   discord?: Client;
   ownerUserId?: string | null;
+  chats?: ChatsApi;            // location → conversation bindings
+  memoryContext?(): string;    // the owner's core memories as prompt text
 }
 ```
 
@@ -110,7 +112,7 @@ export default examplePlugin;
 ## Common Pitfalls
 
 - Do not import core-only worker classes from `packages/shared`; shared must stay lightweight and safe for plugins.
-- Avoid module-level side effects that start network clients, timers, browser sessions, or voice connections on import. Put them in `init`.
+- Avoid module-level side effects that start network clients, timers, browser sessions, or voice connections on import. Put them in `init`. The exception is `registerCommand` / `registerButtonHandler` / `registerModalHandler`, which real plugins call in the module body so they exist before commands deploy.
 - Do not assume `ctx.discord` or `ctx.mcp` exists in smoke tests or standalone scripts; guard optional capabilities.
 - Keep tool names globally unique. Prefix broad names with the plugin domain when collisions are likely.
 - Clean up module-level singletons in `destroy`, especially intervals, browser sessions, provider clients, and voice connections.

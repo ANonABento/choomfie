@@ -1,12 +1,14 @@
 # Brains: routing, context and delegation
 
+> Decisions and design for brains. The open work is consolidated in [roadmap.md](roadmap.md); the work list at the bottom of this file is the detailed history behind it.
+
 How brains pick models, keep context, switch and call each other: the decisions, and what's left. How to use the free brain is in [free-brain.md](free-brain.md); the checklist lives in [roadmap.md](roadmap.md) Phase 15.5.
 
 ## Three commands, three questions
 
 | Command | Answers | Default |
 |---|---|---|
-| `/brain` | which system answers here: `claude`, `waymond`, `free`, `groq`, … (later more web brains, Codex/OpenCode) | — |
+| `/brain` | which system answers here: `claude`, `waymond`, `free`, `groq`, … (also `gemini-web`, `antigravity`, `opencode`) | — |
 | `/mode` | what kind of work: code, plan, cad, research | plain chat |
 | `/model` | which model inside that brain (`Brain.models()`) | Claude: configured model · a provider: its best free model · free: `auto` |
 
@@ -19,7 +21,7 @@ Choomfie's chat store (`chats` / `chat_bindings`) is the **index** for every bra
 | Brain | Conversation stored in | Pointer | `/compact` |
 |---|---|---|---|
 | Claude | Agent SDK session on disk | session id | summary → fresh session seeded with it (auto at ~120k / 80 turns) |
-| Waymond (web) | the site (Ambition) | site conversation id | nothing — the site manages it |
+| Waymond (web) | the site (Ambition) | site conversation id | `/compact` asks the site for a summary and seeds a fresh conversation with it |
 | free / a provider brain | `<data>/apibrain/transcripts.db`, keyed by chat id | — | rolling summary past 70% of the budget, or now with `/compact` |
 | free, web member | the site, plus a text copy in free's transcript | site conversation id | as Waymond |
 
@@ -158,7 +160,7 @@ Unparked Dec 1 as part of [Context and memory](#context-and-memory-measured-dec-
 - **No 👍/👎 (decided Nov 24):** asking for votes is noise in the chat; implicit signals do the job.
 - **Improves with use:** scores live in the data dir. Later they join the memory layer, so preferences ("you like short answers", "this model's code needs fixing for you") travel with you. That needs a separate discussion.
 
-## Proposed: hand off to any agent
+## Hand off to any agent (built)
 
 Instead of "Hand this to Waymond":
 - **Hand off to…** offers one button per agent that could take the job, and you choose.
@@ -168,18 +170,18 @@ Instead of "Hand this to Waymond":
 ## The classifier
 
 - **Default:** the best models for the need `tiny` from the live lists, models seen thinking first ranked lower (today Groq `qwen3.8-27b`). If none answers within 2.5s, local keyword rules.
-- **Next (stage 2):** a Jev-style classifier first — label scores from token probabilities, so its confidence can gate the LLM. See the work list.
+- **Dropped:** the Jev-style classifier (label scores from token probabilities). The embeddings stage below does the gating; see the work list.
 - **Cost:** each call spends the classifier provider's daily requests, once per message (messages of three words or fewer skip it).
 - **Google has no dedicated classifier model.** Options:
   - Flash-Lite as a zero-shot classifier (reported ~500 RPD free);
   - **`gemini-embedding`** (reported ~1,000 RPD free) as an embeddings classifier: embed each bucket's examples once, then per message one embedding and a nearest match. That's cheaper, faster and steadier than asking a model.
-- **Fully local:** the same embeddings classifier on Ollama (`nomic-embed-text` or similar, tens of ms on this Mac). Scored against the Jev classifier on the same labelled set before either becomes the default. Zero-shot stays as the tie-breaker for low-confidence matches.
+- **Fully local:** the same embeddings classifier on Ollama (`nomic-embed-text` or similar, tens of ms on this Mac). Built: it answers alone when sure (≥ 0.8), measured with `apibrain eval`. Zero-shot stays as the tie-breaker for low-confidence matches.
 
 ## Providers
 
 **In:** OpenRouter, Groq, Gemini, NVIDIA NIM, SambaNova, Cloudflare Workers AI, Ollama.
 
-**To add** (one file each, after checking each live):
+**Added since** (one file each):
 - **Mistral free mode** (limits only visible after login);
 - **Cohere trial** (1,000 calls a month: a spare);
 - **LM Studio** (local, OpenAI-compatible, like Ollama);
@@ -207,12 +209,12 @@ Both are in [free-brain.md](free-brain.md#getting-keys).
 Different from routing: routing picks **who answers the user**; delegation is **a tool an agent calls mid-task**.
 
 - **Exists:** `delegate` (`lib/tools/brain-tools.ts`, owner only). Claude can hand Waymond an image job and get the files back. Any registered brain works, `free` included.
-- **Next: capabilities.** Optional `Brain.capabilities` (`image-gen`, `web-search`, `code-exec`, `vision`, `long-context`). `delegate`'s description and errors list who can do what, so Claude picks the right brain without being told.
-- **Next: Claude offloads cheap work to free.** `delegate to:free` (optionally `model:`) for bulk summarising, translation, first drafts. That saves Claude usage.
+- **Built: capabilities.** Optional `Brain.capabilities` (`image-gen`, `web-search`, `code-exec`, `vision`, `long-context`). `delegate`'s description and errors list who can do what, so Claude picks the right brain without being told.
+- **Built: Claude offloads cheap work to free.** `delegate to:free` (optionally `model:`) for bulk summarising, translation, first drafts. That saves Claude usage.
 - **Escalation, small → big:**
   - **Hard failures** (too large, errors, an unreadable reply) already fail over inside `free`.
   - **Quality failures** ("the fix didn't work") can't be detected reliably. They're the user's call: a `Try a bigger model` button under API answers, re-running that turn on a bigger target with the same transcript.
-- **Not planned:** free API models get no tools. They stay cheap chat endpoints; agentic work goes to Waymond, a harness, or Claude.
+- **Not built:** free API models get no tools today, so agentic work goes to Waymond, a harness, or Claude. A shared tool loop for them is on the work list.
 
 ## Work list
 

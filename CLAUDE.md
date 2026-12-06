@@ -24,7 +24,8 @@ This file holds the architecture and the rules that constrain changes. Inventori
 | [docs/harness.md](docs/harness.md) | Harness brains: coding-agent CLIs (Antigravity `agy`) as brains |
 | [docs/free-brain.md](docs/free-brain.md), [docs/brains-plan.md](docs/brains-plan.md) | `/brain free`: providers, routing, keys, adding a provider; brain decisions and what's next |
 | [docs/multi-host.md](docs/multi-host.md) | A second computer: its own Discord bot, fully independent |
-| [docs/testing.md](docs/testing.md), [docs/roadmap.md](docs/roadmap.md) | Test strategy, what's done and what isn't |
+| [docs/testing.md](docs/testing.md), [docs/roadmap.md](docs/roadmap.md) | How to run tests; the one list of open work and the plan |
+| [docs/comparison.md](docs/comparison.md) | Choomfie vs OpenClaw, Hermes, official channels and other bridges; subscription-policy notes |
 
 ## Project Structure
 
@@ -37,7 +38,7 @@ packages/
     lib/       #   types.ts (AppContext), config, memory, reminders, discord,
                #   interactions.ts (dispatch), register.ts (typed wrappers),
                #   plugins.ts (explicit workspace package map), tools/, handlers/
-    test/, scripts/, skills/, bin/
+    test/, scripts/, skills/
   webbrain/    # @choomfie/webbrain — kit that turns a chat website into a brain
                #   (adapter contract, tab pool, Patchright launch); see docs/webbrain.md
   apibrain/    # @choomfie/apibrain — kit that turns OpenAI-compatible APIs into brains
@@ -47,7 +48,8 @@ packages/
 plugins/       # voice, browser, tutor, socials, waymond, webbrains, free, harnesses — workspace packages, each an
                #   index.ts exporting a Plugin
                #   (activity: a Discord Activity — VRM avatar in voice — standalone server, not a Plugin; docs/activity.md)
-docs/, .claude-plugin/, .mcp.json
+docs/          # reference docs; _archive/ = plans that were built or dropped, _research/ = old research. Neither describes the code
+.claude-plugin/, .mcp.json
 ```
 
 ## Architecture
@@ -106,7 +108,7 @@ So a daemon-launched worker writes each message to `meta/incoming/` and the daem
 | Inbound messages | pushed by the daemon from `meta/incoming/` | `--dangerously-load-development-channels` |
 | Tools + persona | loopback MCP endpoint (`mcpServers`) | the plugin (`--plugin-dir`) |
 | Settings, cwd | project settings only; cwd = the chat's, default `chatHomeDir` (never under `~/.claude/`) | yours; the terminal's cwd |
-| Model | `models.model` from config.json | `--model` via `scripts/resolve-model.ts` |
+| Model | top-level `model` from config.json | `--model` via `scripts/resolve-model.ts` |
 | Permission mode | `bypassPermissions` | `--permission-mode auto` (override: `CHOOMFIE_PERMISSION_MODE`, or pass your own) |
 | Effort | `effort` from config.json (default `medium`) | `--effort` via `scripts/resolve-model.ts effort` |
 | Plain-text answer | final message auto-posted to the chat (one model call) | `reply` tool (the terminal isn't Discord) |
@@ -115,7 +117,7 @@ Permission mode differs **deliberately**: a terminal session has a human in fron
 
 ### Plugin System
 
-Plugins live in `plugins/<name>/index.ts` as workspace packages and export a `Plugin`: `tools` (ToolDef[]), `instructions` (string[], appended to the system prompt), `intents`, `userTools`, `init(ctx)`, `onMessage(msg, ctx)`, `onInteraction(interaction, ctx)`, `destroy()`.
+Plugins live in `plugins/<name>/index.ts` as workspace packages and export a `Plugin`: `tools` (ToolDef[]), `instructions` (string[], appended to the system prompt), `intents`, `userTools` (declared, **not enforced** — nothing reads it at call time; see roadmap), `init(ctx)`, `onMessage(msg, ctx)`, `onInteraction(interaction, ctx)`, `destroy()`.
 
 They import shared types from `@choomfie/shared`, never relative `../../lib/` paths. The loader (`packages/core/lib/plugins.ts`) uses an explicit workspace package map; `discoverPlugins()` returns the names from that map. Plugin tool names are collision-checked during load — a plugin with a duplicate name is skipped before registration.
 
@@ -159,7 +161,7 @@ Shapes and constraints that don't announce themselves. Getting one wrong compile
 **Settings**
 - `model` / `fallbackModel` are **top level, not under `daemon`** — they are not daemon-specific. Both the daemon (via the Agent SDK) and foreground/`--tmux` (via `bin/choomfie` → `scripts/resolve-model.ts`) read the same value. They used to live at `daemon.model`, which meant `/model` silently did nothing in foreground mode; `mergeConfig` migrates the old key forward and drops it.
 - Settings are declared once in `packages/core/lib/settings.ts` with their parser, bounds, suggestions and when the change takes effect. Add one there and `/config` picks it up automatically. `suggestions` are hints, not an allowlist.
-- **Do not add a `ConfigManager` setter without a caller.** `setRateLimitMs`, `setConvoTimeoutMs` and `setDaemonConfig` sat uncalled for a long time while this file claimed settings were adjustable, and they weren't. Likewise `autoSummarize` exists in `Config`, is read by nothing, and is deliberately absent from `/config` — a switch that does nothing is worse than no switch.
+- **Do not add a `ConfigManager` setter without a caller**, or a config key nothing reads. `setRateLimitMs` and `setDaemonConfig` sat uncalled for a long time while this file claimed settings were adjustable, and they weren't; `autoSummarize` was a switch read by nothing until it was removed. A switch that does nothing is worse than no switch. (Known remaining case: `voice.pipeline` / `realtime` / `dailyLimits` / `blockCloudInPrivate` are validated but not yet wired into the voice manager — see roadmap.)
 
 **Rate limits and usage**
 - The SDK's `rate_limit_event` payload **does not match the SDK's own types.** `SDKRateLimitInfo` declares one flat window; some builds instead send an undeclared `unifiedWindows` object holding every window, with the flat fields describing only the tightest. `parseRateLimitInfo` prefers `unifiedWindows` and falls back; `/usage` labels a lone window "binding window only".
@@ -169,10 +171,9 @@ Shapes and constraints that don't announce themselves. Getting one wrong compile
 
 ## Key Details
 
-- Owner auto-detected from Discord app info: during `./install.sh` (primary) or startup fallback if missed
+- Owner auto-detected from Discord app info on first startup (`lib/discord.ts`) and added to the allowlist
 - Permission relay: owner receives tool approval requests via DM, replies `yes/no <code>`
 - State lives in `~/.claude/plugins/data/choomfie-inline/` (token, access list, database, inbox)
-- Personality loaded from core memory (key: `personality`) at startup
 - Memory auto-compactor: core memories capped at 20; oldest auto-archived with `[auto-archived]` prefix and `auto-archived,core-memory` tags
 - DMs require `Partials.Channel` + `Partials.Message` in discord.js
 - Attachments downloaded to `…/choomfie-inline/inbox/` (`file_path` = first, `file_paths` = all, semicolon-separated)
@@ -183,7 +184,7 @@ Shapes and constraints that don't announce themselves. Getting one wrong compile
 - Allowlist loaded at startup from access.json; `allow_user`/`remove_user` update in-memory + persist (no restart). Manual file edits require a restart
 - Personas stored in config.json, switchable from Discord (auto-restarts worker)
 - `search_messages` paginates up to 1000 messages for user/keyword filtering
-- Owner-only: `/persona switch|new`, `/memory save|forget`, `/plugins`, `/config`, `/model`, `/mode`, `/access`, `/compact`, `/clear`, `/brain`, `/stop`, `/restart`, `/voice`, and the birthday tools
+- Owner-only: `/persona switch|new`, `/memory save|forget`, `/plugins`, `/config`, `/model`, `/mode`, `/access`, `/compact`, `/clear`, `/brain`, `/stop`, `/restart`, `/resume`, `/check`, `/listen`, `/pipeline`, `/voice`. Tool calls are **not** bound to the calling Discord user (only `delegate` checks `callerIsOwner`); "owner only" on other tools, the birthday tools included, is a prompt rule, not code
 
 ## Token Budget
 

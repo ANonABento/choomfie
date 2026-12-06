@@ -73,15 +73,6 @@ export interface Birthday {
   lastRemindedOn: string | null;
 }
 
-export interface IncomingWebhook {
-  token: string;
-  channelId: string;
-  guildId: string | null;
-  createdBy: string;
-  createdAt: string;
-  revokedAt: string | null;
-}
-
 export interface MemoryStats {
   coreCount: number;
   archivalCount: number;
@@ -384,13 +375,6 @@ export class MemoryStore {
     return id;
   }
 
-  deleteArchival(id: number): boolean {
-    const result = this.db
-      .query("DELETE FROM archival_memory WHERE id = ?")
-      .run(id);
-    return result.changes > 0;
-  }
-
   searchArchival(query: string, limit: number = 10): ArchivalMemory[] {
     const semanticResults = this.searchArchivalByEmbedding(query, limit);
     if (semanticResults) return semanticResults;
@@ -523,17 +507,6 @@ export class MemoryStore {
     return (
       this.db.query("SELECT last_insert_rowid() as id").get() as InsertIdRow
     ).id;
-  }
-
-  getDueReminders(): Reminder[] {
-    return this.db
-      .query(
-        `SELECT ${MemoryStore.REMINDER_COLS}
-         FROM reminders
-         WHERE fired = 0 AND due_at <= datetime('now')
-         ORDER BY due_at ASC`
-      )
-      .all() as Reminder[];
   }
 
   /** Get reminders in nag mode that are fired but unacknowledged and due for another nag */
@@ -735,52 +708,6 @@ export class MemoryStore {
     this.db
       .query("UPDATE birthdays SET last_reminded_on = ?, updated_at = datetime('now') WHERE id = ?")
       .run(reminderDate, id);
-  }
-
-  // --- Incoming webhooks ---
-
-  private static readonly WEBHOOK_COLS = `token, channel_id as channelId, guild_id as guildId,
-    created_by as createdBy, created_at as createdAt, revoked_at as revokedAt`;
-
-  addIncomingWebhook(token: string, channelId: string, createdBy: string, guildId?: string | null) {
-    this.db
-      .query(
-        "INSERT INTO incoming_webhooks (token, channel_id, guild_id, created_by) VALUES (?, ?, ?, ?)"
-      )
-      .run(token, channelId, guildId ?? null, createdBy);
-  }
-
-  getIncomingWebhook(token: string): IncomingWebhook | null {
-    return (
-      this.db
-        .query(
-          `SELECT ${MemoryStore.WEBHOOK_COLS}
-           FROM incoming_webhooks
-           WHERE token = ? AND revoked_at IS NULL`
-        )
-        .get(token) as IncomingWebhook | null
-    );
-  }
-
-  listIncomingWebhooks(includeRevoked = false): IncomingWebhook[] {
-    const where = includeRevoked ? "" : "WHERE revoked_at IS NULL";
-    return this.db
-      .query(
-        `SELECT ${MemoryStore.WEBHOOK_COLS}
-         FROM incoming_webhooks
-         ${where}
-         ORDER BY created_at DESC`
-      )
-      .all() as IncomingWebhook[];
-  }
-
-  revokeIncomingWebhook(token: string): boolean {
-    const result = this.db
-      .query(
-        "UPDATE incoming_webhooks SET revoked_at = datetime('now') WHERE token = ? AND revoked_at IS NULL"
-      )
-      .run(token);
-    return result.changes > 0;
   }
 
   // --- Stats ---

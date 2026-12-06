@@ -153,9 +153,7 @@ Supervisor                           Worker
 ## Startup Sequence
 
 ```
-packages/core/server.ts
-  │
-  └─► import "./supervisor.ts"
+packages/core/supervisor.ts   (`.mcp.json` → `bun run start`)
         │
         ├─ 1. Acquire PID file (kill old instance if running)
         ├─ 2. Bun.spawn("worker.ts") with IPC
@@ -224,10 +222,10 @@ All core files live under `packages/core/`:
 
 | File | Role |
 |---|---|
-| `server.ts` | Thin wrapper: `import "./supervisor.ts"` |
 | `supervisor.ts` | Immortal process: MCP, IPC, restart, PID |
 | `worker.ts` | Disposable process: Discord, plugins, tools |
-| `daemon.ts` | Autonomous mode — Agent SDK session cycling |
+| `daemon.ts` | Thin CLI over `daemon/hub.ts` — see [daemon.md](daemon.md) |
+| `lib/worker-host.ts` | Spawns and supervises the worker; shared by the supervisor and the daemon |
 | `lib/ipc-types.ts` | Shared IPC message types |
 | `lib/mcp-proxy.ts` | Duck-type MCP Server for worker (`notification()` + `setNotificationHandler()`) |
 | `lib/mcp-server.ts` | `buildInstructions()` + `createMcpServer()` (used by worker + boot test) |
@@ -238,7 +236,7 @@ All core files live under `packages/core/`:
 Only one supervisor can run at a time:
 
 1. Check `~/.claude/plugins/data/choomfie-inline/choomfie.pid`
-2. If PID exists → check if it's actually a choomfie process (via `ps`)
+2. If PID exists → check it's actually a choomfie process (`isChoomfieProcessAlive` in `@choomfie/shared` pid-utils)
 3. If yes → SIGTERM it, wait 500ms
 4. Write own PID to file
 5. On shutdown → delete PID file
@@ -401,28 +399,6 @@ After implementation, remove all "restart for full effect" / "restart to apply" 
 - `packages/core/lib/commands.ts` (/persona switch, /plugins enable/disable, voice-setup buttons)
 - `packages/core/lib/tools/status-tools.ts` (status display mentioning restart)
 
-## Future Phases
+## Not built
 
-> **Note:** Daemon mode (`choomfie --daemon`) now handles session cycling and handoff summaries via `daemon.ts`. See [architecture-v2.md](architecture-v2.md) for the full daemon architecture. These phases are for the interactive (supervisor/worker) mode.
-
-### Voice Auto-Rejoin
-- Supervisor tracks active voice channels (join_voice / leave_voice via IPC)
-- On worker respawn, send saved voice state → worker auto-joins
-
-### Idle Compaction (LLM-powered)
-- Track message count since last compaction
-- On idle (5 min + 50+ messages): ask Claude to triage via MCP notification
-- 3 buckets: store to memory / compact to summary / toss
-
-### Graceful Shutdown with Compaction
-- Supervisor detects stdin close → sends compact request → timeout (10s) → skip if slow
-- Cancel on new session (PID guard kills old supervisor)
-
-### Multi-Bot (choomfie-sim)
-- Supervisor manages worker pool (one per bot/persona)
-- Each worker = different Discord token
-- Claude sees messages from all bots, tagged with source
-
-### Multi-Brain
-- One bot, multiple Claude connections
-- Route by channel, topic, or load
+Ideas from the original design that never shipped, kept so nobody assumes they exist: voice auto-rejoin after a worker respawn, and idle / shutdown compaction in foreground mode. Compaction and handoffs exist only in daemon mode ([daemon.md](daemon.md)); several brains per bot became `/brain` ([brains-plan.md](brains-plan.md)). Open work is tracked in [roadmap.md](roadmap.md).

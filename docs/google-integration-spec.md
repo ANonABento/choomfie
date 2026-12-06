@@ -1,5 +1,7 @@
 # Google Integration Spec
 
+> **Status, 2026-12-06: parked.** Only the birthday index is built (`lib/birthdays.ts`, the `birthday_*` tools). No `lib/google/`, no gogcli. See "Parked" in [roadmap.md](roadmap.md).
+
 > Shared Google auth + services via gogcli. Not a plugin — lib-level infrastructure.
 
 ## Overview

@@ -52,7 +52,7 @@ The worker's heartbeat (`meta/worker-health.json`, rewritten every 10s) is check
 
 ### State file
 
-`meta/daemon-state.json` is read by `/status`, `/usage`, the `status` tool and the rate-limit alerter (`lib/daemon-status.ts`); it's built in one place, `buildDaemonState` in `daemon/state-file.ts`. Top level is daemon-wide: uptime, model settings, today's tokens, summed cost, compacts, rate limits (the account's — newest snapshot from any session), worker health, `maxSessions`. `turns`, `context`, `modelUsage` and the resolved model are the most recently active session's. `sessions[]` lists every live one (location, chat, title, cwd, turns, context, busy). It's rewritten after every turn and every 30s.
+`meta/daemon-state.json` is read by `/status`, `/usage`, the `choomfie_status` tool and the rate-limit alerter (`lib/daemon-status.ts`); it's built in one place, `buildDaemonState` in `daemon/state-file.ts`. Top level is daemon-wide: uptime, model settings, today's tokens, summed cost, compacts, rate limits (the account's — newest snapshot from any session), worker health, `maxSessions`. `turns`, `context`, `modelUsage` and the resolved model are the most recently active session's. `sessions[]` lists every live one (location, chat, title, cwd, turns, context, busy). It's rewritten after every turn and every 30s.
 
 ### Which Model a Session Actually Runs
 

@@ -6,6 +6,5 @@ export const testPluginContext: PluginContext = {
     getConfig: () => ({}),
     getEnabledPlugins: () => [],
     getVoiceConfig: () => ({ stt: "mock", tts: "mock" }),
-    getSocialsConfig: () => undefined,
   },
 };

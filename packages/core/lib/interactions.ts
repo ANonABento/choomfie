@@ -21,24 +21,7 @@ import type { AppContext } from "./types.ts";
 import { errorMessage } from "@choomfie/shared";
 import { dispatchPluginInteraction } from "./plugin-lifecycle.ts";
 
-// Re-export shared registries so existing core imports keep working
-export {
-  getCommandDefs,
-  buttonHandlers,
-  modalHandlers,
-  commands,
-} from "@choomfie/shared";
-
-// Re-exported for back-compat — the definitions live in ./register.ts, which
-// handler modules import directly so they never depend on this file.
-export {
-  registerButtonHandler,
-  registerModalHandler,
-  registerCommand,
-  type ButtonHandler,
-  type ModalHandler,
-  type CommandHandler,
-} from "./register.ts";
+export { getCommandDefs } from "@choomfie/shared";
 
 import { buttonHandlers, modalHandlers, commands, messageMenus, wrongPlace, type Place } from "@choomfie/shared";
 
