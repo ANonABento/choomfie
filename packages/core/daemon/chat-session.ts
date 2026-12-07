@@ -19,6 +19,8 @@ import type { LiveSession, PoolChat } from "./pool.ts";
 /** Give up on a session after this many stream failures in a row. */
 const MAX_STREAM_RETRIES = 5;
 
+type Prompt = { content: string; replyTo: string | null };
+
 export interface ChatSessionDeps {
   location: string;
   chat: PoolChat;
@@ -60,11 +62,10 @@ export class ChatSession implements LiveSession {
   private failures = 0;
   private reportedSessionId: string | null;
   private contextTimer: ReturnType<typeof setInterval> | null = null;
-  private compacting = false;
-  /** Where this turn's plain final answer goes; null = nowhere (internal prompt, conversation mode). */
-  private replyTarget: string | null = null;
-  /** The model already answered with `reply` this turn — its final text isn't the answer. */
-  private repliedThisTurn = false;
+  private handoff: AbortController | null = null;
+  private readonly queuedPrompts: Prompt[] = [];
+  /** Only one user prompt goes to the SDK at a time so its result has one destination. */
+  private activePrompt: (Prompt & { replied: boolean }) | null = null;
 
   constructor(private readonly deps: ChatSessionDeps) {
     this.chatId = deps.chat.id;
@@ -119,11 +120,13 @@ export class ChatSession implements LiveSession {
     s.session = query;
     s.state = "ACTIVE";
     void this.consume(query);
+    this.sendNextPrompt();
   }
 
   private async consume(query: NonNullable<MetaState["session"]>) {
     try {
       for await (const message of query) {
+        if (this.closed || this.state.session !== query) return;
         const before = this.state.tokenUsageToday.inputTokens;
         handleSessionMessage(this.state, message, this.deps.onChange);
         this.watchForAnswer(message);
@@ -134,8 +137,13 @@ export class ChatSession implements LiveSession {
           this.reportedSessionId = sid;
           this.deps.onSessionId(this.chatId, sid, this.state.chat.cwd);
         }
-        if (message.type === "result") this.failures = 0;
+        if (message.type === "result") {
+          this.failures = 0;
+          this.sendNextPrompt();
+        }
       }
+      if (this.closed || this.state.session !== query) return;
+      throw new Error("Agent SDK stream ended");
     } catch (error: unknown) {
       if (this.closed || this.state.session !== query) return;
       await this.recover(error);
@@ -144,20 +152,23 @@ export class ChatSession implements LiveSession {
 
   /** Post a turn's final text when the model answered without calling `reply`. */
   private watchForAnswer(message: { type: string; subtype?: string; message?: unknown; result?: unknown }) {
+    const active = this.activePrompt;
+    if (!active) return; // An internal handoff has no Discord destination.
     if (message.type === "assistant") {
       const content = (message.message as { content?: unknown } | undefined)?.content;
       if (Array.isArray(content) && content.some((b) => b?.type === "tool_use" && /(^|__)reply$/.test(String(b.name)))) {
-        this.repliedThisTurn = true;
+        active.replied = true;
       }
       return;
     }
     if (message.type !== "result") return;
-    const target = this.replyTarget;
-    const replied = this.repliedThisTurn;
-    this.replyTarget = null;
-    this.repliedThisTurn = false;
+    this.activePrompt = null;
     const text = message.subtype === "success" && typeof message.result === "string" ? message.result.trim() : "";
-    if (!target || replied || !text || !this.deps.postReply) return;
+    if (!active.replied && text) this.postAnswer(active.replyTo, text);
+  }
+
+  private postAnswer(target: string | null, text: string) {
+    if (!target || !this.deps.postReply) return;
     void this.deps.postReply(target, text).catch((e: unknown) =>
       this.deps.log(`"${this.title}": couldn't post the answer: ${getErrorMessage(e)}`)
     );
@@ -169,9 +180,15 @@ export class ChatSession implements LiveSession {
     const unrecoverable = isUnrecoverableAnthropicError(error);
     this.deps.log(`"${this.title}": session failed: ${getErrorMessage(error)} (${this.failures}/${MAX_STREAM_RETRIES})`);
     this.teardownQuery();
+    // An interrupted prompt may already have run tools. Only unsent prompts
+    // can be safely submitted after reconnecting.
+    this.failActivePrompt("The session disconnected while working on this message. Please resend it if needed.");
     if (unrecoverable || this.failures >= MAX_STREAM_RETRIES) {
       this.failed = true;
       this.deps.log(`"${this.title}": giving up${unrecoverable ? " (auth or billing — re-login or check the plan)" : ""}`);
+      for (const prompt of this.queuedPrompts.splice(0)) {
+        this.postAnswer(prompt.replyTo, "The session couldn't reconnect. Please resend this message once it's available.");
+      }
       return;
     }
     const delay = Math.min(INITIAL_RESTART_BACKOFF * 2 ** (this.failures - 1), MAX_RESTART_BACKOFF);
@@ -181,8 +198,15 @@ export class ChatSession implements LiveSession {
     this.open(resume, resume ? this.deps.seed(this.chatId) : undefined);
   }
 
+  private failActivePrompt(text: string) {
+    const active = this.activePrompt;
+    this.activePrompt = null;
+    if (active && !active.replied) this.postAnswer(active.replyTo, text);
+  }
+
   private teardownQuery() {
     const s = this.state;
+    this.handoff?.abort();
     try {
       s.closeGenerator?.();
       s.session?.close();
@@ -206,7 +230,7 @@ export class ChatSession implements LiveSession {
    */
   async checkContext(): Promise<void> {
     const s = this.state;
-    if (s.state !== "ACTIVE" || !s.session || this.compacting) return;
+    if (s.state !== "ACTIVE" || !s.session || this.handoff) return;
     try {
       const usage = await s.session.getContextUsage();
       s.context = { tokens: usage.totalTokens, maxTokens: usage.maxTokens, percentage: usage.percentage, checkedAt: Date.now() };
@@ -231,7 +255,7 @@ export class ChatSession implements LiveSession {
   }
 
   busy(): boolean {
-    return this.state.turnInFlight || this.compacting;
+    return this.state.turnInFlight || this.handoff !== null || this.queuedPrompts.length > 0;
   }
 
   dead(): boolean {
@@ -243,30 +267,40 @@ export class ChatSession implements LiveSession {
   }
 
   push(content: string, replyTo: string | null = null): void {
-    this.replyTarget = replyTo;
-    if (!this.state.pushMessage) {
-      this.deps.log(`"${this.title}": no live session — message dropped`);
-      return;
-    }
-    this.state.pushMessage({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
+    this.queuedPrompts.push({ content, replyTo });
+    this.state.lastActivityAt = Date.now();
+    this.sendNextPrompt();
+  }
+
+  private sendNextPrompt() {
+    const send = this.state.pushMessage;
+    if (this.closed || this.handoff || this.activePrompt || !send) return;
+    const prompt = this.queuedPrompts.shift();
+    if (!prompt) return;
+    this.activePrompt = { ...prompt, replied: false };
+    send({ type: "user", message: { role: "user", content: prompt.content }, parent_tool_use_id: null });
   }
 
   async interrupt(): Promise<boolean> {
-    if (!this.state.turnInFlight || !this.state.session) return false;
+    const hadQueued = this.queuedPrompts.length > 0;
+    this.queuedPrompts.length = 0;
+    if (!this.state.turnInFlight || !this.state.session) return hadQueued;
     await this.state.session.interrupt();
     return true;
   }
 
   /** Summarise, then start a fresh session on the same chat seeded with the summary. */
   async compact(announceTo?: string): Promise<void> {
-    if (this.compacting || this.closed || !this.state.session) return;
-    this.compacting = true;
+    const query = this.state.session;
+    if (this.handoff || this.closed || !query) return;
+    const handoff = new AbortController();
+    this.handoff = handoff;
     try {
       this.deps.log(`"${this.title}": compacting (${this.state.lastCycleReason ?? "requested"})`);
-      // The handoff summary is a turn too; it must never be posted as an answer.
-      this.replyTarget = null;
-      const summary = await captureHandoffSummary(this.state);
+      const summary = await captureHandoffSummary(this.state, undefined, handoff.signal);
+      if (this.closed || this.state.session !== query) return;
       this.teardownQuery();
+      this.failActivePrompt("The session had to compact before this turn finished. Please resend this message if needed.");
       this.state.totalCycles++;
       this.state.chat.sdkSessionId = null;
       // The new SDK session gets its id on its first prompt. Until then a
@@ -285,7 +319,8 @@ export class ChatSession implements LiveSession {
         );
       }
     } finally {
-      this.compacting = false;
+      this.handoff = null;
+      this.sendNextPrompt();
     }
   }
 
@@ -294,6 +329,8 @@ export class ChatSession implements LiveSession {
     if (this.contextTimer) clearInterval(this.contextTimer);
     this.contextTimer = null;
     this.teardownQuery();
+    this.activePrompt = null;
+    this.queuedPrompts.length = 0;
     this.state.state = "CYCLING";
   }
 }

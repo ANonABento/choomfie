@@ -126,6 +126,24 @@ describe("ChatSession", () => {
     void session.close();
   });
 
+  test("queued prompts receive their own replies, including a silent conversation turn", async () => {
+    const { session, queries, events } = setup({ answer: (text) => text === "first" ? null : `answer to ${text}` });
+    session.start();
+    try {
+      session.push("first", "ask:first");
+      session.push("conversation");
+      session.push("third", "ask:third");
+      await tick();
+      expect(queries[0].prompts).toEqual(["first"]);
+      queries[0].emit({ type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0, result: "answer to first" } as never);
+      await tick();
+      expect(queries[0].prompts).toEqual(["first", "conversation", "third"]);
+      expect(events.posted).toEqual([["ask:first", "answer to first"], ["ask:third", "answer to third"]]);
+    } finally {
+      await session.close();
+    }
+  });
+
   test("no post when the model used reply, said nothing, or the prompt wasn't a Discord message", async () => {
     const { session, queries, events } = setup({ answer: (t) => (t === "silent" ? "" : t === "via-tool" ? null : "text") });
     session.start();
@@ -149,6 +167,22 @@ describe("ChatSession", () => {
     await tick();
     expect(events.posted).toEqual([]);
     void session.close();
+  });
+
+  test("interrupting drops prompts already waiting behind the active turn", async () => {
+    const { session, queries } = setup({ answer: () => null });
+    session.start();
+    try {
+      session.push("active");
+      session.push("queued");
+      expect(await session.interrupt()).toBe(true);
+      queries[0].emit({ type: "result", subtype: "error_during_execution", num_turns: 1, total_cost_usd: 0 } as never);
+      await tick();
+      expect(queries[0].prompts).toEqual(["active"]);
+      expect(session.busy()).toBe(false);
+    } finally {
+      await session.close();
+    }
   });
 
   test("a chat with a session resumes it, with the summary it started from", () => {
@@ -211,7 +245,7 @@ describe("ChatSession", () => {
   });
 
   test("a soft threshold waits for the session to go idle", async () => {
-    const { session, queries } = setup({ answer: () => null }); // turns stay in flight
+    const { session, queries } = setup({ answer: (text) => text.includes("handoff summary") ? "S" : null });
     session.start();
     session.push("hello");
     session.state.turnCount = 5; // past turnThreshold (2)
@@ -220,15 +254,35 @@ describe("ChatSession", () => {
     expect(queries).toHaveLength(1);
 
     // Idle long enough: the next check compacts.
-    session.state.turnInFlight = false;
-    session.state.lastActivityAt = Date.now() - CYCLE_IDLE_DEBOUNCE_MS - 1;
-    const compacting = session.checkContext();
+    queries[0].emit({ type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0, result: "finished" } as never);
     await tick();
-    queries[0].emit({ type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0, result: "S" } as never);
-    await compacting;
+    session.state.lastActivityAt = Date.now() - CYCLE_IDLE_DEBOUNCE_MS - 1;
+    await session.checkContext();
     expect(queries).toHaveLength(2);
     expect(session.state.lastCycleReason).toBe("turn_threshold");
     void session.close();
+  });
+
+  test("compacting drains the active reply and carries queued prompts to the next session", async () => {
+    const { session, queries, events } = setup({
+      answer: (text) => text === "first" ? null : (text.includes("handoff summary") ? "SUMMARY" : "next answer"),
+    });
+    session.start();
+    try {
+      session.push("first", "ask:first");
+      const compacting = session.compact();
+      session.push("next", "ask:next");
+      await tick();
+      expect(queries[0].prompts).toEqual(["first"]);
+      queries[0].emit({ type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0, result: "first answer" } as never);
+      await compacting;
+      await tick();
+      expect(queries[1].summary).toBe("SUMMARY");
+      expect(queries[1].prompts).toEqual(["next"]);
+      expect(events.posted).toEqual([["ask:first", "first answer"], ["ask:next", "next answer"]]);
+    } finally {
+      await session.close();
+    }
   });
 
   test("past the hard ceiling it compacts even mid-turn", async () => {
@@ -260,16 +314,53 @@ describe("ChatSession", () => {
     await tick();
     expect(session.dead()).toBe(true);
     expect(queries).toHaveLength(1);
+    await session.close();
   });
 
-  test("a transient failure reopens the same SDK session", async () => {
-    const { session, queries } = setup({ backendRef: "sdk-1" });
+  test("a disconnected handoff releases the queue for recovery", async () => {
+    const { session, queries, events } = setup({ answer: (text) => text.includes("handoff summary") ? null : "recovered" });
     session.start();
-    queries[0].fail(new Error("ECONNRESET"));
-    await tick(2_200); // first backoff step
-    expect(queries).toHaveLength(2);
-    expect(queries[1].placement.resume).toBe("sdk-1");
-    expect(session.dead()).toBe(false);
-    void session.close();
+    try {
+      const compacting = session.compact();
+      session.push("waiting for recovery", "ask:waiting");
+      await tick();
+      queries[0].fail(new Error("ECONNRESET"));
+      await compacting;
+      await tick(2_200);
+      expect(events.compacted).toEqual([]);
+      expect(events.posted).toEqual([["ask:waiting", "recovered"]]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("recovery resumes the same session with queued prompts and never replays the active one", async () => {
+    const { session, queries, events } = setup({
+      backendRef: "sdk-1",
+      answer: (text) => text === "interrupted" ? null : `answer to ${text}`,
+    });
+    session.start();
+    try {
+      session.push("interrupted", "ask:interrupted");
+      session.push("already queued", "ask:queued");
+      await tick();
+      queries[0].fail(new Error("ECONNRESET"));
+      await tick();
+      session.push("during backoff", "ask:recovery");
+      expect(queries).toHaveLength(1);
+      expect(session.busy()).toBe(true);
+      await tick(2_200); // first backoff step
+      expect(queries).toHaveLength(2);
+      expect(queries[1].placement.resume).toBe("sdk-1");
+      expect(queries[1].prompts).toEqual(["already queued", "during backoff"]);
+      expect(session.dead()).toBe(false);
+      expect(events.posted).toEqual([
+        ["ask:interrupted", expect.stringContaining("disconnected")],
+        ["ask:queued", "answer to already queued"],
+        ["ask:recovery", "answer to during backoff"],
+      ]);
+    } finally {
+      await session.close();
+    }
   });
 });

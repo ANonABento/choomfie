@@ -168,14 +168,17 @@ describe("GeminiLiveProvider", () => {
 });
 
 const apiKey = process.env.GEMINI_API_KEY;
-describe.skipIf(!apiKey)("GeminiLiveProvider live smoke", () => {
+describe.skipIf(process.env.GEMINI_LIVE_SMOKE !== "1" || !apiKey)("GeminiLiveProvider live smoke", () => {
   test("connects and gets setupComplete", async () => {
     const provider = new GeminiLiveProvider({
       apiKey: apiKey ?? "",
       model: process.env.GEMINI_LIVE_MODEL,
     });
-    await provider.connect(() => {});
-    await provider.sendAudio(Buffer.alloc(960 * 4 * 10));
-    await provider.close();
+    try {
+      await provider.connect(() => {});
+      await provider.sendAudio(Buffer.alloc(960 * 4 * 10));
+    } finally {
+      await provider.close();
+    }
   }, 20_000);
 });

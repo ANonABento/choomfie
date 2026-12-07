@@ -5,6 +5,8 @@
  */
 const send = (m: unknown) => process.send?.(m);
 
+process.on("disconnect", () => process.exit(0));
+
 process.on("message", (msg: { type: string; id?: string; name?: string; args?: unknown }) => {
   if (msg.type === "tool_call") {
     send({ type: "tool_result", id: msg.id, result: { content: [{ type: "text", text: `${msg.name}:${JSON.stringify(msg.args)}:${process.pid}` }] } });
