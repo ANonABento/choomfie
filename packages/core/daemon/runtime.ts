@@ -248,7 +248,8 @@ export async function waitForTurnToFinish(
 
 export async function captureHandoffSummary(
   state: MetaState,
-  drainTimeoutMs = HANDOFF_TURN_DRAIN_TIMEOUT
+  drainTimeoutMs = HANDOFF_TURN_DRAIN_TIMEOUT,
+  signal?: AbortSignal
 ): Promise<string> {
   if (!state.pushMessage || !state.session) {
     return "No summary available (no active session)";
@@ -257,10 +258,11 @@ export async function captureHandoffSummary(
   if (state.turnInFlight) {
     log("Waiting for the in-flight turn to finish before requesting a summary...");
     if (!(await waitForTurnToFinish(state, drainTimeoutMs))) {
-      log(`Turn still running after ${drainTimeoutMs}ms — requesting summary anyway`);
+      log(`Turn still running after ${drainTimeoutMs}ms — cycling without requesting a summary`);
+      return "No summary available (the active turn did not finish before cycling)";
     }
   }
-  if (!state.pushMessage) {
+  if (!state.pushMessage || signal?.aborted) {
     return "No summary available (no active session)";
   }
 
@@ -283,7 +285,7 @@ export async function captureHandoffSummary(
   });
 
   try {
-    const result = await waitForResult(state, HANDOFF_SUMMARY_TIMEOUT);
+    const result = await waitForResult(state, HANDOFF_SUMMARY_TIMEOUT, signal);
     if (result.result && result.result.length > 0) {
       log(`Captured handoff summary (${result.result.length} chars)`);
       return result.result;
@@ -305,22 +307,34 @@ export async function captureHandoffSummary(
 
 export function waitForResult(
   state: MetaState,
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<SDKResultSuccess> {
   return new Promise<SDKResultSuccess>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       const idx = state.resultWaiters.indexOf(waiter);
       if (idx !== -1) state.resultWaiters.splice(idx, 1);
+    };
+    const abort = () => {
+      cleanup();
+      reject(new Error("Session closed while waiting for a result"));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
       reject(new Error(`Timed out waiting for result after ${timeoutMs}ms`));
     }, timeoutMs);
 
     const waiter = (result: SDKResultMessage) => {
-      clearTimeout(timer);
+      cleanup();
       if (result.subtype === "success") resolve(result as SDKResultSuccess);
       else reject(new Error(`Turn ended with ${result.subtype}`));
     };
 
     state.resultWaiters.push(waiter);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
   });
 }
 

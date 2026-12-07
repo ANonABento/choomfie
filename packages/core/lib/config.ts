@@ -119,7 +119,6 @@ export interface Config {
   activePersona: string;
   personas: Record<string, Persona>;
   rateLimitMs: number;
-  autoSummarize: boolean;
   plugins: string[];
   voice: VoiceConfig;
   socials?: SocialsConfig;
@@ -152,7 +151,7 @@ export interface Config {
   defaultBrain?: string;
   /**
    * Server channels where an @mention is answered inline instead of in a new
-   * thread (`/brain threads:false`). Absent = every text channel threads.
+   * thread (`/brain status threads:false`). Absent = every text channel threads.
    */
   inlineChannels?: string[];
   /** Always-on channels (`/listen`): followed without an @mention, at this chattiness. */
@@ -191,11 +190,13 @@ const DEFAULT_CONFIG: Config = {
     },
   },
   rateLimitMs: 5000,
-  autoSummarize: true,
   plugins: [],
   voice: { stt: "auto", tts: "auto", ttsSpeed: 0.7 },
   daemon: { ...DEFAULT_DAEMON_CONFIG },
 };
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const DEFAULT_EFFORT = "medium";
 
 /**
  * Keys that older builds wrote and nothing reads any more. `mergeConfig` drops
@@ -203,11 +204,9 @@ const DEFAULT_CONFIG: Config = {
  * that, `Config`'s index signature would wave them straight back through
  * `...saved` and config.json would carry them forever.
  */
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-export const DEFAULT_EFFORT = "medium";
-
+// autoSummarize: a switch nothing ever read, removed Dec 2026.
 // convoTimeoutMs: the 5-minute follow-up after an @mention, replaced by always-on (/listen), Dec 2026.
-const REMOVED_CONFIG_KEYS = ["openaiEndpoint", "convoTimeoutMs"] as const;
+const REMOVED_CONFIG_KEYS = ["openaiEndpoint", "convoTimeoutMs", "autoSummarize"] as const;
 
 function mergeConfig(saved: Partial<Config>): Config {
   const savedPersonas =
@@ -363,15 +362,6 @@ export class ConfigManager {
     this.save();
   }
 
-  getAutoSummarize(): boolean {
-    return this.config.autoSummarize;
-  }
-
-  setAutoSummarize(enabled: boolean) {
-    this.config.autoSummarize = enabled;
-    this.save();
-  }
-
   // --- Voice ---
 
   getVoiceConfig(): VoiceConfig {
@@ -392,12 +382,6 @@ export class ConfigManager {
   setEnabledPlugins(names: string[]) {
     this.config.plugins = names;
     this.save();
-  }
-
-  // --- Socials ---
-
-  getSocialsConfig(): SocialsConfig | undefined {
-    return this.config.socials;
   }
 
   // --- Model (every mode) ---

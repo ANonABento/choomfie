@@ -8,7 +8,6 @@ export default [
       "**/dist/**",
       ".playwright-cli/**",
       ".claude/**",
-      ".husky/**",
       ".worktrees/**",
       "**/.worktrees/**",
     ],

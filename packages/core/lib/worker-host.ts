@@ -58,6 +58,9 @@ export class WorkerHost {
   private crashes = 0;
   private lastCrash = 0;
   private stopped = false;
+  private respawnTimer: ReturnType<typeof setTimeout> | undefined;
+  private restarting: Promise<{ timedOut: boolean }> | null = null;
+  private stopping: Promise<void> | null = null;
   private readonly log: (message: string) => void;
 
   constructor(private readonly opts: WorkerHostOptions) {
@@ -65,6 +68,7 @@ export class WorkerHost {
   }
 
   start(): void {
+    if (this.child || this.restarting || this.stopping) return;
     this.stopped = false;
     this.child = this.spawn();
   }
@@ -72,12 +76,12 @@ export class WorkerHost {
   /** Resolves true once ready, false on timeout. */
   waitReady(timeoutMs = WORKER_READY_TIMEOUT): Promise<boolean> {
     return new Promise((resolve) => {
-      if (this.ready) return resolve(true);
+      if (this.stopped || this.ready) return resolve(this.ready && !this.stopped);
       const deadline = Date.now() + timeoutMs;
       const poll = setInterval(() => {
-        if (this.ready || Date.now() >= deadline) {
+        if (this.stopped || this.ready || Date.now() >= deadline) {
           clearInterval(poll);
-          resolve(this.ready);
+          resolve(this.ready && !this.stopped);
         }
       }, 100);
     });
@@ -93,7 +97,9 @@ export class WorkerHost {
     const child = Bun.spawn(["bun", this.opts.workerPath ?? WORKER_PATH], {
       // Not stdin/stdout: in the supervisor those are the MCP stdio transport.
       stdio: ["ignore", "ignore", "inherit"],
-      ipc: (msg: WorkerMessage) => this.onMessage(msg),
+      ipc: (msg: WorkerMessage, source) => {
+        if (this.child === source && !this.stopped) this.onMessage(msg, source);
+      },
       env: { ...process.env, ...this.opts.env },
     });
     child.exited.then((code) => this.onExit(child, code));
@@ -122,12 +128,13 @@ export class WorkerHost {
     }
     const delay = Math.min(1000 * 2 ** (this.crashes - 1), 15_000);
     this.log(`worker crashed (${this.crashes}/${MAX_CRASHES}), respawning in ${delay}ms...`);
-    setTimeout(() => {
-      if (!this.stopped) this.child = this.spawn();
+    this.respawnTimer = setTimeout(() => {
+      this.respawnTimer = undefined;
+      if (this.child === child && !this.stopped && !this.intentional) this.child = this.spawn();
     }, delay);
   }
 
-  private onMessage(msg: WorkerMessage) {
+  private onMessage(msg: WorkerMessage, source: Child) {
     try {
       switch (msg.type) {
         case "ready":
@@ -151,7 +158,9 @@ export class WorkerHost {
           break;
         case "request_restart":
           // Let the tool_result sent after requestRestart reach Claude first.
-          setTimeout(() => void this.restartAndConfirm(msg.reason, msg.chat_id), 100);
+          setTimeout(() => {
+            if (this.child === source && !this.stopped) void this.restartAndConfirm(msg.reason, msg.chat_id);
+          }, 100);
           break;
         case "log":
           this.log(`worker: ${msg.message}`);
@@ -204,22 +213,16 @@ export class WorkerHost {
 
   /** A tool call as an MCP result: the restart tool, or the worker's tools with errors as text. */
   async callTool(name: string, args: Record<string, unknown>, caller: ToolCaller = { via: "local" }): Promise<ToolResult> {
-    if (name === RESTART_TOOL.name) {
-      const reason = (args.reason as string) || "manual restart";
-      const { timedOut } = await this.restart(reason);
-      return {
-        content: [
-          {
-            type: "text",
-            text: timedOut
-              ? `Worker spawned but not ready yet (still starting). Reason: ${reason}`
-              : `Restarted successfully. (${reason})`,
-          },
-        ],
-      };
-    }
-    if (!this.ready) return { content: [{ type: "text", text: "Worker is starting up, please wait..." }], isError: true };
     try {
+      if (name === RESTART_TOOL.name) {
+        const reason = (args.reason as string) || "manual restart";
+        const { timedOut } = await this.restart(reason);
+        const text = timedOut
+          ? `Worker spawned but not ready yet (still starting). Reason: ${reason}`
+          : `Restarted successfully. (${reason})`;
+        return { content: [{ type: "text", text }] };
+      }
+      if (!this.ready) return { content: [{ type: "text", text: "Worker is starting up, please wait..." }], isError: true };
       return (await this.call(name, args, caller)) as ToolResult;
     } catch (e) {
       return { content: [{ type: "text", text: `Tool error: ${errorMessage(e)}` }], isError: true };
@@ -232,16 +235,30 @@ export class WorkerHost {
   }
 
   async restart(reason: string): Promise<{ timedOut: boolean }> {
+    if (this.stopped) throw new Error("Worker host is stopping");
+    this.restarting ??= this.replaceWorker(reason).finally(() => { this.restarting = null; });
+    return this.restarting;
+  }
+
+  private async replaceWorker(reason: string): Promise<{ timedOut: boolean }> {
     this.log(`restarting worker — ${reason}`);
+    clearTimeout(this.respawnTimer);
+    this.respawnTimer = undefined;
     this.intentional = true;
-    if ((await waitForPendingToolCalls(this.pending, RESTART_PENDING_DRAIN_TIMEOUT)) === "timed_out") {
-      this.log(`restarting with ${this.pending.size} pending tool call(s) after drain timeout`);
+    try {
+      if ((await waitForPendingToolCalls(this.pending, RESTART_PENDING_DRAIN_TIMEOUT)) === "timed_out") {
+        this.log(`restarting with ${this.pending.size} pending tool call(s) after drain timeout`);
+      }
+      await this.shutdownChild();
+    } finally {
+      this.intentional = false;
     }
-    await this.shutdownChild();
-    this.intentional = false;
+    if (this.stopped) throw new Error("Worker host is stopping");
     this.crashes = 0;
     this.child = this.spawn();
-    return { timedOut: !(await this.waitReady()) };
+    const ready = await this.waitReady();
+    if (this.stopped) throw new Error("Worker host is stopping");
+    return { timedOut: !ready };
   }
 
   /** Ask the worker to exit, kill it after 5s. */
@@ -249,16 +266,32 @@ export class WorkerHost {
     const child = this.child;
     if (!child) return;
     this.send({ type: "shutdown" });
-    await Promise.race([child.exited, new Promise((r) => setTimeout(r, 5000))]);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      child.kill();
-    } catch {}
+      const exited = await Promise.race([
+        child.exited.then(() => true),
+        new Promise<false>((resolve) => { timeout = setTimeout(() => resolve(false), 5000); }),
+      ]);
+      if (!exited) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+    this.child = null;
+    this.ready = false;
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
-    await this.shutdownChild();
-    this.child = null;
     this.ready = false;
+    clearTimeout(this.respawnTimer);
+    this.respawnTimer = undefined;
+    this.stopping ??= (async () => {
+      await this.restarting?.catch(() => {});
+      await this.shutdownChild();
+    })().finally(() => { this.stopping = null; });
+    return this.stopping;
   }
 }

@@ -255,15 +255,6 @@ export class ReminderScheduler {
     }
   }
 
-  /** Get count of active timers (for status) */
-  get activeTimerCount() {
-    return this.timers.size;
-  }
-
-  get activeNagCount() {
-    return this.nagTimers.size;
-  }
-
   /** Clean up all timers */
   destroy() {
     for (const timer of this.timers.values()) clearTimeout(timer);

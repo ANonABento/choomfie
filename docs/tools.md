@@ -6,9 +6,9 @@ exposes the core set, and enabled plugins add their own.
 
 See [CLAUDE.md](../CLAUDE.md) for the architecture these run inside.
 
-## Tools (98 with every plugin enabled, 99 with pipelines)
+## Tools (99 with every plugin enabled, 100 with pipelines)
 
-Tool lists are dynamic: the supervisor always exposes `restart`, the worker exposes 35 core tools (36 when `pipelines` is configured), and enabled plugins add their own. With all shipped plugins enabled (voice 3, browser 7, tutor 19, socials 33 = 62), Choomfie exposes 98 MCP tools total (99 with pipelines): 97 worker tools plus the supervisor-owned `restart` tool.
+Tool lists are dynamic: whichever process hosts the worker (supervisor or daemon) always exposes `restart`, the worker exposes 36 core tools (37 when `pipelines` is configured), and enabled plugins add their own. With all shipped plugins enabled (voice 3, browser 7, tutor 19, socials 33 = 62), Choomfie exposes 99 MCP tools total (100 with pipelines): 98 worker tools plus `restart`. The brain plugins (waymond, webbrains, free, harnesses) add none.
 
 Core Discord: reply (with embeds), react, send_gif (KLIPY search, off without `KLIPY_API_KEY`), edit_message, fetch_messages, search_messages, create_thread, create_poll, pin_message, unpin_message
 Core Memory: save_memory, search_memory, list_memories, delete_memory, save_conversation_summary, memory_stats
@@ -21,11 +21,11 @@ Core Status: choomfie_status
 Core Translation: translate
 Core Brains: delegate (owner only)
 Core Pipelines: pipeline (owner only; only when `pipelines` is configured)
-System: restart (owner only, supervisor-owned — kills worker, spawns fresh one, reloads all code)
+System: restart (owner only; `RESTART_TOOL` in `lib/worker-host.ts`, answered by the worker's host — kills worker, spawns fresh one, reloads all code)
 
 Browser plugin: browse, browser_click, browser_type, browser_screenshot, browser_eval, browser_press_key, browser_close
 Voice plugin: join_voice, leave_voice, speak
-Tutor plugin: tutor_prompt, dictionary_lookup, quiz, set_level, list_modules, switch_module, srs_review, srs_rate, srs_stats, srs_reminders, lesson_status, random_word, convert_kana, kanji_stroke_info, convert_pinyin, stroke_info, convert_hanzi
+Tutor plugin: tutor_prompt, dictionary_lookup, quiz, set_level, list_modules, switch_module, srs_review, srs_rate, srs_stats, srs_reminders, lesson_status, random_word, convert_kana, kanji_stroke_info, convert_pinyin, stroke_info, convert_hanzi, convert_hangul, spanish_pronunciation
 Socials plugin: youtube_search, youtube_info, youtube_transcript, youtube_auth, youtube_comment, reddit_search, reddit_posts, reddit_comments, reddit_auth, reddit_post, reddit_comment, linkedin_auth, linkedin_post, linkedin_post_image, linkedin_post_images, linkedin_post_link, linkedin_edit, linkedin_poll, linkedin_repost, linkedin_delete, linkedin_comments, linkedin_comment, linkedin_react, linkedin_schedule, linkedin_queue, linkedin_monitor, linkedin_analytics, linkedin_status, twitter_auth, twitter_post, twitter_post_image, twitter_thread, twitter_status
 
 ### delegate
@@ -81,12 +81,12 @@ Features:
 - **Snooze:** `snooze_reminder` reschedules a fired reminder (non-recurring only; recurring auto-acks)
 - **Categories:** optional label for grouping (e.g. "work", "personal")
 - **History:** `list_reminders` with `include_history=true` shows fired reminders
-- **Buttons:** reminder notifications include interactive buttons (Done, Snooze 30m/1h/Tomorrow) — no Claude roundtrip needed, handled directly by `packages/core/lib/interactions.ts`
+- **Buttons:** reminder notifications include interactive buttons (Done, Snooze 30m/1h/Tomorrow) — no Claude roundtrip needed, handled directly by `packages/core/lib/handlers/reminder-buttons.ts`
 
 **Datetime format:** All dates stored in SQLite use space-separated format (`YYYY-MM-DD HH:MM:SS`), never ISO 8601 with `T`/`Z`. Use `@choomfie/shared` time utilities (`toSQLiteDatetime`, `dateToSQLite`, `nowUTC`) for all conversions.
 
 DB schema (auto-migrated):
 ```sql
 reminders: id, user_id, chat_id, message, due_at, fired, created_at,
-           cron, nag_interval, category, ack, last_nag_at
+           cron, nag_interval, category, ack, last_nag_at, timezone
 ```

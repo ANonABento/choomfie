@@ -13,8 +13,8 @@ import { RESTART_TOOL, WorkerHost } from "../lib/worker-host.ts";
 const FAKE = join(import.meta.dir, "fixtures", "fake-worker.ts");
 const hosts: WorkerHost[] = [];
 
-function host(env: Record<string, string> = {}) {
-  const h = new WorkerHost({ name: "test", workerPath: FAKE, env, log: () => {} });
+function host(env: Record<string, string> = {}, log = (_message: string) => {}) {
+  const h = new WorkerHost({ name: "test", workerPath: FAKE, env, log });
   hosts.push(h);
   return h;
 }
@@ -51,6 +51,31 @@ describe("WorkerHost", () => {
     expect(text(await h.callTool("echo", {}))).toEndWith(`:${h.pid}`);
   });
 
+  test("concurrent restarts share one replacement", async () => {
+    const logs: string[] = [];
+    const h = host({}, (message) => logs.push(message));
+    h.start();
+    expect(await h.waitReady(5_000)).toBe(true);
+    const firstPid = h.pid;
+    const results = await Promise.all([h.restart("first"), h.restart("second")]);
+    expect(results).toEqual([{ timedOut: false }, { timedOut: false }]);
+    expect(h.pid).not.toBe(firstPid);
+    expect(logs.filter((line) => line === "spawning worker")).toHaveLength(2);
+  });
+
+  test("stopping during restart prevents a replacement", async () => {
+    const logs: string[] = [];
+    const h = host({}, (message) => logs.push(message));
+    h.start();
+    expect(await h.waitReady(5_000)).toBe(true);
+    const restart = h.callTool("restart", {});
+    await h.stop();
+    expect((await restart).isError).toBe(true);
+    expect(h.pid).toBeUndefined();
+    expect(h.ready).toBe(false);
+    expect(logs.filter((line) => line === "spawning worker")).toHaveLength(1);
+  });
+
   test("a crashed worker is respawned", async () => {
     const h = host({ FAKE_WORKER_CRASH: "1" });
     h.start();
@@ -59,6 +84,22 @@ describe("WorkerHost", () => {
     // Crashes 50ms after ready; the first respawn waits 1s.
     for (let i = 0; i < 150 && h.pid === first; i++) await new Promise((r) => setTimeout(r, 100));
     expect(h.pid).not.toBe(first);
+  });
+
+  test("manual restart cancels a pending crash respawn", async () => {
+    const env = { FAKE_WORKER_CRASH: "1" };
+    const { promise: crashRecorded, resolve } = Promise.withResolvers<void>();
+    const logs: string[] = [];
+    const h = host(env, (message) => {
+      logs.push(message);
+      if (message.includes("respawning in")) resolve();
+    });
+    h.start();
+    await crashRecorded;
+    env.FAKE_WORKER_CRASH = "0";
+    expect(await h.restart("manual recovery")).toEqual({ timedOut: false });
+    await Bun.sleep(1_100);
+    expect(logs.filter((line) => line === "spawning worker")).toHaveLength(2);
   });
 
   test("not ready: a tool call says so instead of hanging", async () => {

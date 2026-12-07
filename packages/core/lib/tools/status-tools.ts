@@ -5,7 +5,7 @@
 import { READ_ONLY } from "../ipc-types.ts";
 import type { ToolDef } from "../types.ts";
 import { text } from "../types.ts";
-import { formatUptime } from "../conversation.ts";
+import { formatDuration } from "../time.ts";
 import { VERSION } from "../version.ts";
 import { formatContextUsage, readDaemonStatus } from "../daemon-status.ts";
 
@@ -32,7 +32,7 @@ export const statusTools: ToolDef[] = [
 
       // Uptime
       const uptimeStr = ctx.startedAt
-        ? formatUptime(Date.now() - ctx.startedAt)
+        ? formatDuration(Date.now() - ctx.startedAt)
         : "not started";
       const startedAtStr = ctx.startedAt
         ? new Date(ctx.startedAt).toISOString()
@@ -58,7 +58,7 @@ export const statusTools: ToolDef[] = [
             "## Daemon Mode",
             `  State: ${daemon.state ?? "unknown"}`,
             `  Session: ${daemon.sessionId ?? "unknown"}`,
-            `  Session uptime: ${formatUptime((daemon.sessionUptimeSeconds ?? 0) * 1000)}`,
+            `  Session uptime: ${formatDuration((daemon.sessionUptimeSeconds ?? 0) * 1000)}`,
             `  Model: ${daemon.model ?? "Claude Code default"}`,
             `  Turns: ${daemon.turns?.current ?? "?"}/${daemon.turns?.threshold ?? "?"}`,
             `  Context: ${formatContextUsage(daemon)}`,
@@ -106,7 +106,7 @@ export const statusTools: ToolDef[] = [
         `  Takes effect: auto-restarts on switch`,
         "",
         "## System Prompt",
-        `  Location: ~/choomfie/lib/mcp-server.ts (instructions array)`,
+        `  Location: packages/core/lib/mcp-server.ts in the Choomfie checkout (buildInstructions)`,
         `  How to change: ask Claude Code to edit it, or edit manually`,
         "",
         "## Access & Security",
@@ -178,9 +178,9 @@ export const statusTools: ToolDef[] = [
         "## What Needs Claude Code Terminal",
         "  Discord token — /choomfie:configure",
         "  Access/allowlist/ownership — /choomfie:access",
-        "  System prompt edits — edit ~/choomfie/lib/mcp-server.ts",
+        "  System prompt edits — edit packages/core/lib/mcp-server.ts",
         "  Model selection — /model in Claude Code",
-        "  Adding new tools — add a file in ~/choomfie/lib/tools/ and register in index.ts",
+        "  Adding new tools — add a file in packages/core/lib/tools/ and register in index.ts",
         "  Plugin/persona/voice changes — auto-restarts worker (MCP stays alive)",
       ];
 

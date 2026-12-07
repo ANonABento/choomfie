@@ -16,8 +16,6 @@
  * - `activePersona` / `personas` — `/persona`
  * - `plugins` — `/plugins`
  * - `voice` — `/voice`, which auto-detects providers
- * - `autoSummarize` — currently read by nothing; exposing a switch that does
- *   nothing is worse than not having one.
  */
 
 import { AUTOCOMPLETE_LIMIT, brainChoices, isBrainId, unknownBrainText } from "@choomfie/shared";

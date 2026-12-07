@@ -1,7 +1,7 @@
 /**
  * System tools — worker-side system operations.
  *
- * The restart tool has moved to supervisor.ts (supervisor-owned).
+ * The restart tool lives in lib/worker-host.ts (RESTART_TOOL): whichever process hosts the worker answers it.
  * This file is kept for any future worker-side system tools.
  */
 

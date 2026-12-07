@@ -1,20 +1,33 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landBundle, type PlanBranch } from "../lib/plan-branch.ts";
 
-const id = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-Object.assign(process.env, id);
-const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, env: { ...process.env, ...id } }).toString();
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd }).toString();
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "plan-bundle-"));
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function setTestIdentity(dir: string) {
+  git(dir, "config", "--local", "user.name", "Test");
+  git(dir, "config", "--local", "user.email", "test@example.invalid");
+  git(dir, "config", "--local", "commit.gpgSign", "false");
+}
 
 test("landBundle lands a new binary file and an edit as one Task commit", async () => {
-  const root = mkdtempSync(join(tmpdir(), "plan-bundle-"));
   const origin = join(root, "origin.git");
   git(root, "init", "-q", "--bare", "-b", "main", origin);
   const dir = join(root, "clone");
   git(root, "clone", "-q", origin, dir);
+  setTestIdentity(dir);
   writeFileSync(join(dir, "a.txt"), "one\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "Start");
@@ -24,6 +37,7 @@ test("landBundle lands a new binary file and an edit as one Task commit", async 
   // The sandbox side: clone, commit work, bundle BASE..HEAD.
   const box = join(root, "box");
   git(root, "clone", "-q", "-b", "plan/x", origin, box);
+  setTestIdentity(box);
   const base = git(box, "rev-parse", "HEAD").trim();
   const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
   writeFileSync(join(box, "sprite.png"), bytes);

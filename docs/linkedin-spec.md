@@ -1,5 +1,7 @@
 # LinkedIn Integration Spec
 
+> **Status, 2026-12-06:** the 17 `linkedin_*` tools described under Current State are built (`plugins/socials/tools/linkedin.ts`). Not built: carousel / document posts, video posts, drafts, best-time suggestions. See "Parked" in [roadmap.md](roadmap.md).
+
 > Full LinkedIn integration for Choomfie — posting, media, scheduling, comment monitoring, and engagement.
 
 ## Current State (v0.4.0)

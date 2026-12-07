@@ -1,5 +1,7 @@
 # Choomfie Security Audit — 2026-05-04
 
+> **Status, 2026-12-06:** fixed and verified in code: F-PERM-1, F-PERM-2, F-PERM-3, F-TOKEN-1, F-SSRF-1, F-PATH-1. Still open: F-PERM-4 / F-DOCS-1 (tool calls not bound to the caller), F-MODAL-1, F-SHELL-2, F-DEP-1. The loopback and remote MCP endpoints were added after this audit and are not covered. Open items are tracked in [roadmap.md](roadmap.md); file and line references below are from May and have moved.
+
 Scope: Discord bot token + permissions + shell-out, MCP tool surface, plugin trust boundary,
 voice/network handling, dependency hygiene.
 

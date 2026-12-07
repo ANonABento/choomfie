@@ -1,53 +1,31 @@
 # Skills
 
-Skills are slash commands you run in the Claude Code terminal.
+Skills are slash commands run in the Claude Code terminal (foreground mode). They live in `packages/core/skills/`.
 
-## Built-in Skills
+> **Check they load.** The skills were moved from a root `skills/` folder into `packages/core/skills/`, and the plugin is loaded with `--plugin-dir <repo root>`, where Claude Code looks for `<root>/skills/`. `.claude-plugin/plugin.json` declares no skills path. If `/choomfie:configure` doesn't autocomplete in a foreground session, that is why; the fix is on the [roadmap](roadmap.md). Everything they do can also be done from Discord or by editing the data directory.
 
-### `/choomfie:configure <token>`
+## Built-in skills
 
-Set your Discord bot token. Saves to the plugin data directory (`.env` file).
+| Skill | What it does | Discord equivalent |
+|---|---|---|
+| `/choomfie:configure <token>` | Save the Discord bot token to the data directory's `.env` | none (`./install.sh` also asks for it) |
+| `/choomfie:access list \| add <id> \| remove <id> \| owner <id>` | Edit `access.json` by hand; needs a restart | `/access list \| allow \| revoke` (live, no restart) |
+| `/choomfie:memory [list \| search <q>]` | Read memories from the database | `/memory list \| search \| save \| forget` |
+| `/choomfie:status` | Config overview: persona, access, plugins, features | `/status`, `/config` |
 
-### `/choomfie:access <command>`
+Notes:
 
-Manage who can message Choomfie on Discord.
+- There is no working pairing flow. `!pair` in a DM replies with a code, but nothing consumes it (the code only lives in the worker's memory). Use `/access allow @user`.
+- `access.json` has no working `policy` switch. An empty `allowed` list means anyone; otherwise only the listed users.
+- The memory skill's allowed tools are `Read` and `Bash(ls *)`, so it can show memories but not change them. Use `/memory save|forget` in Discord.
 
-```
-/choomfie:access pair <code>          # Approve a pairing code
-/choomfie:access list                 # Show allowed users
-/choomfie:access add <user_id>       # Add user by Discord ID
-/choomfie:access remove <user_id>    # Remove user
-/choomfie:access policy allowlist    # Only allow paired users
-/choomfie:access policy open         # Allow anyone (not recommended)
-```
+## Project skill
 
-### `/choomfie:memory [command]`
+`.claude/skills/new-web-brain/` walks an agent through adding a chat website as a brain ([webbrain.md](webbrain.md)). It is a skill for working *on* Choomfie, not part of the plugin.
 
-View and manage persistent memories.
+## Adding a skill
 
-```
-/choomfie:memory                      # List core memories (default)
-/choomfie:memory list                 # Same
-/choomfie:memory search <query>       # Search archival memory
-/choomfie:memory set <key>=<value>    # Set a core memory
-/choomfie:memory delete <key>         # Delete a core memory
-/choomfie:memory export               # Export all memories as JSON
-/choomfie:memory clear                # Clear all (asks for confirmation)
-```
-
-### `/choomfie:status`
-
-Full config overview — memory stats, personality, access policy, all features, how to change everything. This reads the actual database and config files.
-
-## Creating Custom Skills
-
-Add a folder under `packages/core/skills/` with a `SKILL.md`:
-
-```
-packages/core/skills/
-└── my-skill/
-    └── SKILL.md
-```
+Add `packages/core/skills/<name>/SKILL.md`:
 
 ```markdown
 ---
@@ -63,9 +41,4 @@ allowed-tools:
 Instructions for Claude. $ARGUMENTS contains user input.
 ```
 
-## Skills vs MCP Tools
-
-- **Skills** = terminal slash commands (run by user in Claude Code)
-- **MCP Tools** = functions Claude calls during conversations (reply, save_memory, etc.)
-
-Most things are available as both — ask on Discord or use the skill in terminal.
+Skills are terminal commands the user runs; MCP tools ([tools.md](tools.md)) are what Claude calls during a conversation. A daemon session loads no plugin and so has no skills.

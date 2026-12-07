@@ -14,5 +14,3 @@ export function isRateLimited(
   return false;
 }
 
-// Re-export formatDuration as formatUptime for backwards compat
-export { formatDuration as formatUptime } from "./time.ts";

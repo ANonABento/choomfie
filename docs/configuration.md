@@ -1,7 +1,6 @@
 # Configuration
 
-`config.json` is the single settings source for every mode. Secrets live
-separately in `$CLAUDE_DATA_DIR/.env` (`DISCORD_TOKEN`, provider API keys).
+`config.json` is the single settings source for every mode. It lives in the data directory (`~/.claude/plugins/data/choomfie-inline/`, or `CHOOMFIE_DATA_DIR` / `CLAUDE_PLUGIN_DATA` when set). Secrets live separately in that directory's `.env` (`DISCORD_TOKEN`, provider API keys).
 
 ## Config (config.json)
 
@@ -11,7 +10,7 @@ separately in `$CLAUDE_DATA_DIR/.env` (`DISCORD_TOKEN`, provider API keys).
   "rateLimitMs": 5000,
   "plugins": [],
   "personas": { ... },
-  "voice": { "stt": "auto", "tts": "auto" },
+  "voice": { "stt": "auto", "tts": "auto", "ttsSpeed": 0.7 },
   "model": "opus",
   "fallbackModel": "sonnet",
   "daemon": {
@@ -20,8 +19,6 @@ separately in `$CLAUDE_DATA_DIR/.env` (`DISCORD_TOKEN`, provider API keys).
   }
 }
 ```
-
-`config.json` is the single settings source for every mode. Secrets live separately in `$CLAUDE_DATA_DIR/.env` (`DISCORD_TOKEN`, provider API keys).
 
 `model` / `fallbackModel` are **top level, not under `daemon`** — they are not daemon-specific. Both optional; omitted means Claude Code's own default. Accepts an alias (`opus`, `sonnet`, `haiku`) or a full model id.
 
@@ -45,9 +42,24 @@ Settings are declared once in `packages/core/lib/settings.ts` with their parser,
 
 `suggestions` are hints, not an allowlist: `write()` still accepts anything valid, so a model id newer than the file is usable the day it ships. Whatever the user has typed is offered back as the first suggestion when it isn't already in the list — Discord gives no way to submit free text once a suggestion list is showing, so without that a valid-but-unlisted value looks rejected. A test asserts every suggestion a setting offers is one its own validator accepts.
 
-Editing `config.json` by hand still works. `ConfigManager`'s setters are what `/config` calls; **do not add a setter without a caller** — `setRateLimitMs`, `setConvoTimeoutMs` and `setDaemonConfig` sat uncalled for a long time while this file claimed settings were adjustable via tools, and they weren't.
+Editing `config.json` by hand still works. `ConfigManager`'s setters are what `/config` calls; **do not add a setter without a caller**, or a key nothing reads — a switch that does nothing is worse than no switch (`autoSummarize` was one, removed Dec 2026 and now stripped from old files by `REMOVED_CONFIG_KEYS`).
 
-`autoSummarize` exists in `Config` and is read by nothing. It is deliberately absent from `/config` — a switch that does nothing is worse than no switch.
+### What `/config` can change
+
+`rateLimitMs`, `model`, `fallbackModel`, `effort`, `defaultBrain`, `brainAccess`, `free.providersOff`, `free.footer`, `daemon.tokenThreshold`, `daemon.turnThreshold`, `daemon.maxSessions`. The list is `SETTINGS` in `lib/settings.ts`; `/config` with no value shows each one's current value and when a change takes effect.
+
+### Keys set elsewhere or by hand
+
+| Key | Set by | Notes |
+|---|---|---|
+| `activePersona`, `personas` | `/persona` | |
+| `plugins` | `/plugins` | |
+| `voice.stt`, `voice.tts`, `voice.ttsSpeed` | `/voice` | `ttsSpeed` defaults to 0.7 |
+| `voice.pipeline`, `realtime`, `realtimeModel`, `dailyLimits`, `blockCloudInPrivate` | hand | Validated on load but **not wired into the voice manager yet** — see [voice-plugin.md](voice-plugin.md#switching-voice-pipelines) |
+| `brainChannels`, `inlineChannels` | `/brain` | which brain answers where; channels that answer inline instead of threading |
+| `chatRoots` | hand | directories `/clear cwd:` may start a chat in |
+| `socials` | hand / the `*_auth` tools | per-network credentials and options |
+| `pipelines`, `remoteMcp`, `free`, `harnesses` | hand | see the sections below, [free-brain.md](free-brain.md), [harness.md](harness.md) |
 
 ## Brains (`brainChannels`, `defaultBrain`, `brainAccess`)
 
@@ -89,6 +101,7 @@ Lets a cloud agent — built for Ambition's Waymond, which only accepts remote M
 ```json
 "remoteMcp": {
   "enabled": true,
+  "host": "127.0.0.1",
   "port": 4142,
   "tools": ["choomfie_status", "list_memories", "search_memory", "memory_stats", "list_reminders"]
 }

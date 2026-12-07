@@ -409,6 +409,7 @@ describe("modes", () => {
 
 describe("sandbox tools", () => {
   const tools = ["swe.sh", "cad_check.py"];
+  const repo = join(import.meta.dir, "../../..");
 
   test("frames fetch tools that exist, pinned to TOOLS_REF", () => {
     const frames = WAYMOND_MODES.map((m) => m.frame).join("\n");
@@ -419,12 +420,17 @@ describe("sandbox tools", () => {
     expect(TOOLS_REF).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  test("TOOLS_REF has the same tools as this checkout (bump it when tools/ changes)", () => {
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo });
+  const hasPin = git("cat-file", "-e", `${TOOLS_REF}^{commit}`).exitCode === 0;
+  const shallow = git("rev-parse", "--is-shallow-repository").stdout.toString().trim() === "true";
+
+  test.skipIf(shallow && !hasPin && !process.env.CI)("TOOLS_REF has the same tools as this checkout (bump it when tools/ changes)", () => {
+    if (!hasPin) throw new Error(`Waymond tools pin ${TOOLS_REF} is missing from the checkout`);
     for (const f of tools) {
       const path = `plugins/waymond/tools/${f}`;
-      const pinned = Bun.spawnSync(["git", "show", `${TOOLS_REF}:${path}`], { cwd: join(import.meta.dir, "../../..") });
-      if (pinned.exitCode !== 0) continue; // shallow clone without that commit: nothing to compare
-      expect(pinned.stdout.toString()).toBe(readFileSync(join(import.meta.dir, "../../..", path), "utf8"));
+      const pinned = git("show", `${TOOLS_REF}:${path}`);
+      expect(pinned.exitCode).toBe(0);
+      expect(pinned.stdout.toString()).toBe(readFileSync(join(repo, path), "utf8"));
     }
   });
 });

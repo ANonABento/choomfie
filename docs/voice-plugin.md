@@ -2,7 +2,7 @@
 
 Discord voice channel support with swappable STT/TTS providers.
 
-> Last updated: 2026-04-02
+> Open voice work is listed in [roadmap.md](roadmap.md).
 
 ---
 
@@ -22,22 +22,11 @@ The voice plugin lets Choomfie join Discord voice channels, listen to users spea
 
 ## Switching voice pipelines
 
-Two pipeline shapes emit the same events (transcripts, audio chunks, speaking, emotion, tool calls), so the avatar and Discord audio don't care which runs. Pick one in `config.json`; no code change:
+> Built and tested, not wired into voice calls yet. Read this section before setting any of these keys.
 
-```json
-{ "voice": { "pipeline": "cascaded", "stt": "auto", "tts": "auto" } }
-```
+`plugins/voice/pipeline/` defines one event contract (transcripts, audio chunks, speaking, emotion, tool calls) with two implementations: **cascaded** (STT → brain → TTS, wrapping the providers below) and **realtime** (one speech-to-speech model; `providers/gemini/` is a Gemini Live provider). `pipeline/guard.ts` adds a daily request budget and a block on cloud audio in private chats. All of it is tested, and the Activity's avatar bus consumes it ([activity.md](activity.md)).
 
-- **`cascaded`** (default, local-first): STT → brain → TTS, using the providers below.
-- **`realtime`**: one speech-to-speech model (Gemini Live). Needs `GEMINI_API_KEY`:
-
-```json
-{ "voice": { "pipeline": "realtime", "realtime": "gemini", "realtimeModel": "gemini-3.8-live",
-             "stt": "auto", "tts": "auto", "dailyLimits": { "gemini:gemini-3.8-live": 500 },
-             "blockCloudInPrivate": true } }
-```
-
-`dailyLimits` caps requests per `provider:model` (copy the number from AI Studio); when it runs out the pipeline falls back to cascaded and logs it. `blockCloudInPrivate` refuses cloud providers (groq, elevenlabs, edge-tts, gemini) for DMs and private memory. Gemini's free tier may use your audio to improve Google's products. An unknown pipeline or provider name fails at startup with the list of valid ones.
+**None of it runs in a Discord voice call yet.** `manager.ts` and `listening.ts` still call the STT/TTS providers directly. The config keys `voice.pipeline`, `voice.realtime`, `voice.realtimeModel`, `voice.dailyLimits` and `voice.blockCloudInPrivate` are validated on load (an unknown pipeline or provider name fails at startup) and then read by nothing: setting `"pipeline": "realtime"` changes nothing today. Wiring the manager through `VoicePipeline` is on the [roadmap](roadmap.md).
 
 ### Auto-Detection
 
@@ -176,8 +165,13 @@ plugins/voice/
   package.json                — @choomfie/voice workspace package
   index.ts                    — Plugin entry point
   tools.ts                    — MCP tools (join, leave, speak)
-  manager.ts                  — Voice connections + audio pipeline
+  manager.ts                  — Voice connections, provider selection, speak queue
+  listening.ts                — Per-speaker receive pipelines, VAD, barge-in
+  transcription.ts            — Opus decode, resample, STT, notification to the brain
+  playback.ts                 — Sentence splitting + pipelined TTS playback
+  fillers.ts                  — Persona filler audio
   vad.ts                      — Silero VAD integration
+  pipeline/                   — VoicePipeline contract, cascaded + realtime, budget/privacy guard (not wired in yet)
   providers/
     types.ts                  — STTProvider + TTSProvider + ProviderStatus interfaces
     index.ts                  — Provider factory (auto-detect + config)
@@ -188,6 +182,7 @@ plugins/voice/
     whisper/                  — whisper.cpp STT (free local)
     edge-tts/                 — Microsoft Edge TTS (free online)
     kokoro/                   — Kokoro neural TTS (free local)
+    gemini/                   — Gemini Live realtime provider (used by pipeline/ only)
 ```
 
 ### Interfaces
@@ -394,7 +389,7 @@ Released March 26, 2026. Mistral's first TTS model — 4B parameter transformer.
 _Moved here from CLAUDE.md — the summary a developer wants before reading
 the sections above in full._
 
-Full-duplex voice conversations in Discord voice channels. See [docs/voice-optimization-roadmap.md](docs/voice-optimization-roadmap.md) for optimization details.
+Full-duplex voice conversations in Discord voice channels.
 
 ### Architecture
 

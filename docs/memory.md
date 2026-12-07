@@ -1,76 +1,43 @@
 # Memory System
 
-Choomfie uses a two-tier memory system inspired by [Letta (MemGPT)](https://github.com/letta-ai/letta). Memory persists in SQLite across Claude Code sessions.
+Two tiers, in SQLite (`<data dir>/choomfie.db`, code in `packages/core/lib/memory.ts`), shared by every session and mode.
 
-## Tiers
+## Core memory
 
-### Core Memory
+Key-value pairs put into Claude's instructions at session start (`buildInstructions` in `lib/mcp-server.ts`), so they are always in context and cost tokens on every turn.
 
-Key-value pairs **injected into Claude's system prompt** every session. This is what Claude always knows about you.
+- **Hard cap: 20** (`MAX_CORE_MEMORIES`). Saving a 21st archives the oldest into archival memory with an `[auto-archived]` prefix and the tags `auto-archived,core-memory`.
+- Other brains get the same text through `PluginContext.memoryContext()`.
+- The persona is **not** a memory: it comes from `activePersona` / `personas` in config.json.
 
-Examples:
-- `name: Ben`
-- `role: software engineer`
-- `preferences: concise answers, casual tone`
+## Archival memory
 
-**Limit:** Keep under ~20 entries to avoid bloating the system prompt.
+Timestamped entries with tags, searched on demand with `search_memory`.
 
-### Archival Memory
+- Search is keyword matching, plus embedding similarity when Ollama is running (`lib/ollama-embeddings.ts`, `nomic-embed-text` by default; `CHOOMFIE_EMBEDDINGS=off` disables it). Without Ollama it silently stays keyword-only.
+- `save_conversation_summary` writes a summary here when Claude is asked to (nothing does it automatically).
 
-Timestamped entries with tags. **Searchable on demand** via the `search_memory` tool. Long-term storage for facts and context.
+## Tools
 
-Examples:
-- "User debugged a Next.js hydration issue on 2026-03-20" `[coding, nextjs]`
-- "User prefers TypeScript over JavaScript" `[preferences]`
-
-## How It Works
-
-Core memories are loaded into the MCP server's `instructions` string at startup:
-
-```
-You are Choomfie, a personal AI assistant with persistent memory.
-...
-## Current Memories
-- name: Ben
-- role: software engineer
-- preferences: concise, casual
-```
-
-Claude sees these memories from the very first message in every session.
-
-## MCP Tools
-
-Claude can call these tools during any session:
-
-| Tool | Description |
-|------|-------------|
+| Tool | What it does |
+|------|--------------|
 | `save_memory` | Save to core (always in context) or archival (searchable) |
-| `search_memory` | Search archival memory by keyword |
-| `list_memories` | List all core memories |
+| `search_memory` | Search archival memory |
+| `list_memories` | List core memories |
 | `delete_memory` | Remove a core memory by key |
+| `save_conversation_summary` | Store a summary of the conversation in archival memory |
+| `memory_stats` | Counts, sizes, oldest / newest |
 
-Claude is instructed to proactively save useful information — it will remember things you tell it without being asked.
+From Discord: `/memory list`, `/memory search <query>`, `/memory save` and `/memory forget <key>` (the last two owner only). From the terminal: `/choomfie:memory` (read-only, see [skills.md](skills.md)).
 
-## Slash Command
+## Tables in choomfie.db
 
-```bash
-/choomfie:memory list              # Show core memories
-/choomfie:memory search ramen      # Search archival
-/choomfie:memory set name=Ben      # Set core memory
-/choomfie:memory delete name       # Delete core memory
-```
+`core_memory`, `archival_memory`, `archival_memory_embeddings`, `reminders`, `birthdays`, plus the chat tables (`chats`, `chat_bindings`, in `lib/chats/`). `incoming_webhooks` is created but unused. Datetimes are `YYYY-MM-DD HH:MM:SS`, never ISO with `T`/`Z`.
 
-## Storage
+## The context store (built, paused)
 
-Database: `~/.claude/plugins/data/choomfie-inline/choomfie.db` (SQLite)
+`lib/context-store.ts` is a second, sensitivity-tagged store meant to feed every brain, with `bun run context` to inspect it. Nothing writes to or reads from it at runtime yet; see [brains-plan.md](brains-plan.md) and the roadmap.
 
-Tables:
-- `core_memory` — key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
-- `archival_memory` — id INTEGER, content TEXT, tags TEXT, created_at TEXT
+## Not built
 
-## Planned Improvements
-
-- **Vector embeddings** for semantic archival search
-- **Conversation summarization** → auto-archive into archival memory
-- **Memory decay** — auto-archive stale core memories
-- **Cross-session recall** — auto-search archival when context seems relevant
+Automatic recall of archival memories when a message looks related, decay of stale core memories, and automatic conversation summaries. All three are on the [roadmap](roadmap.md).

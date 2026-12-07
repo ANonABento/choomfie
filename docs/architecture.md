@@ -1,7 +1,7 @@
 # Choomfie Architecture
 
 This page summarizes the current runtime architecture. For deeper notes, see
-`docs/supervisor-architecture.md`, `docs/architecture-v2.md`, and
+`docs/supervisor-architecture.md` (IPC detail), `docs/daemon.md`, and
 `docs/voice-plugin.md`.
 
 ## Supervisor / Worker
@@ -11,8 +11,7 @@ The worker is disposable and owns Discord, plugins, context, and tool handlers.
 
 ```mermaid
 flowchart LR
-  Claude[Claude Code] <-- "MCP stdio" --> Server[packages/core/server.ts]
-  Server --> Supervisor[packages/core/supervisor.ts]
+  Claude[Claude Code] <-- "MCP stdio" --> Supervisor[packages/core/supervisor.ts]
 
   subgraph SupervisorProcess[Supervisor process]
     Supervisor
@@ -46,11 +45,10 @@ flowchart LR
 
 Startup sequence:
 
-1. Claude Code launches `bun packages/core/server.ts`.
-2. `server.ts` imports `supervisor.ts`.
-3. The supervisor acquires `choomfie.pid`, spawns `worker.ts` with `Bun.spawn({ ipc })`, and waits for worker readiness.
-4. The worker creates `AppContext`, loads enabled plugins, creates the Discord client, builds tool definitions and instructions, then sends `ready`.
-5. The supervisor creates the MCP server with current tools and instructions and connects stdio transport.
+1. Claude Code runs `.mcp.json`'s command, `bun run start`, which runs `packages/core/supervisor.ts`.
+2. The supervisor acquires `choomfie.pid`, spawns `worker.ts` with `Bun.spawn({ ipc })`, and waits for worker readiness.
+3. The worker creates `AppContext`, loads enabled plugins, creates the Discord client, builds tool definitions and instructions, then sends `ready`.
+4. The supervisor creates the MCP server with current tools and instructions and connects stdio transport.
 
 Restart sequence:
 

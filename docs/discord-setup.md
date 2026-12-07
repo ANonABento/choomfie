@@ -33,12 +33,10 @@ How to create a Discord bot and connect it to Choomfie.
 
 ## 4. Configure Choomfie
 
-In Claude Code:
+`./install.sh` asks for the token and saves it to the data directory's `.env`. To set or change it later, in Claude Code:
 ```bash
 /choomfie:configure <your_bot_token>
 ```
-
-This saves the token to the plugin data directory (`.env` file).
 
 ## 5. Start Choomfie
 
@@ -58,20 +56,16 @@ Choomfie Discord: logged in as Choomfie#1234
 
 ## 6. Owner & Access
 
-The bot **auto-detects the owner** — whoever created the bot in the Discord developer portal is automatically set as the owner. This happens during `./install.sh` or as a startup fallback. No manual configuration needed.
+The bot **auto-detects the owner** — whoever created the bot in the Discord developer portal is automatically set as the owner. This happens on the first startup with a valid token, and the owner is added to the allowlist. No manual configuration needed.
 
 The owner gets:
 - Full access to all tools (Bash, file ops, etc.)
 - Permission relay — tool approval requests sent via DM
 - Ability to approve/deny with `yes <code>` or `no <code>`
 
-To add other users:
-1. They DM the bot `!pair` on Discord
-2. They get a 5-letter pairing code
-3. In Claude Code: `/choomfie:access pair <code>`
-4. Lock down: `/choomfie:access policy allowlist`
+To add other users, run `/access allow @user` in Discord (`/access revoke`, `/access list`). An empty allowlist lets anyone in, so keep at least the owner on it. (`!pair` still replies with a code, but nothing consumes it — see the roadmap.)
 
-Other users get chat, memory, and reminder access only (no system tools).
+Other users are told to stick to chat, memory, reminders, GitHub checks, status, polls, pins and threads. That limit is a rule in the prompt, not a check in code.
 
 ## 7. Test
 
@@ -96,7 +90,7 @@ choomfie --tmux     # background — same as above, survives terminal close
 choomfie --daemon   # autonomous — Discord-only, Claude sessions auto-cycle
 ```
 
-**Daemon mode** runs `daemon.ts` which uses the Agent SDK to spawn Claude Code sessions programmatically. When context gets heavy (~120k tokens or 80 turns), it captures a handoff summary and cycles to a fresh session automatically. No human in the loop — Discord is the only interface.
+**Daemon mode** runs `daemon.ts`, which keeps one Agent SDK session per thread, channel or DM (up to `daemon.maxSessions`). When a session's context gets heavy (~120k tokens or 80 turns), it captures a handoff summary and carries on in a fresh session on the same chat. See [daemon.md](daemon.md). No human in the loop — Discord is the only interface.
 
 Combine flags for always-on daemon: `choomfie --daemon --tmux` or `choomfie --daemon --always-on` (also prevents macOS sleep).
 
