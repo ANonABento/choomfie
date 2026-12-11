@@ -12,7 +12,9 @@ import { runCalls, toolGuide } from "./local-tools.ts";
 import type { SiteAdapter, TurnContext } from "./adapter.ts";
 import { engineFor, launchContext } from "./engine/launch.ts";
 import { createHuman, Pacer } from "./engine/human.ts";
-import { profileDir, profileInUse } from "./paths.ts";
+import { checkedLoginError, failuresDir, saveFailure } from "./failures.ts";
+import { copyProfile, profileDir, profileInUse, siteDir } from "./paths.ts";
+import { rmSync } from "node:fs";
 
 export const PONG_PROMPT = "Reply with exactly: pong";
 /** `doctor --tools`: does the site ask for a command the way local tools need? Nothing is run. */
@@ -26,22 +28,34 @@ export interface DoctorReport {
   error?: string;
   /** `--tools`: the ```run commands the answer asked for (not run). */
   calls?: string[];
+  /** On failure: the saved outline of the page it failed on (a screenshot sits beside it). */
+  snapshot?: string;
 }
 
 export function looksLikePong(text: string): boolean {
   return /\bpong\b/i.test(text);
 }
 
-export async function doctor(dataDir: string, adapter: SiteAdapter, opts: { headless?: boolean; timeoutMs?: number; tools?: boolean; profile?: number } = {}): Promise<DoctorReport> {
+export async function doctor(
+  dataDir: string,
+  adapter: SiteAdapter,
+  opts: { headless?: boolean; timeoutMs?: number; tools?: boolean; profile?: number; copy?: boolean } = {}
+): Promise<DoctorReport> {
   const engine = engineFor(dataDir, adapter);
-  const profile = profileDir(dataDir, adapter.id, engine, opts.profile ?? 1);
-  if (profileInUse(profile)) {
-    return { ok: false, ms: 0, error: `${adapter.label}'s profile is open in another browser (Choomfie mid-conversation?). Try again when it's idle.` };
+  const real = profileDir(dataDir, adapter.id, engine, opts.profile ?? 1);
+  if (profileInUse(real) && !opts.copy) {
+    return {
+      ok: false,
+      ms: 0,
+      error: `${adapter.label}'s profile is open in another browser (Choomfie mid-conversation?). Try again when it's idle, or add --copy to check on a copy of it without stopping Choomfie.`,
+    };
   }
+  // --copy: same login, own browser, so the bot's open profile is left alone.
+  const profile = opts.copy ? copyProfile(real) : real;
   const started = Date.now();
   const context = await launchContext(profile, { headless: opts.headless ?? true, engine });
+  const page = context.pages()[0] ?? (await context.newPage());
   try {
-    const page = context.pages()[0] ?? (await context.newPage());
     let ref: string | undefined;
     const t: TurnContext = {
       ref: undefined,
@@ -62,9 +76,12 @@ export async function doctor(dataDir: string, adapter: SiteAdapter, opts: { head
     }
     const result = await adapter.turn(page, { text: PONG_PROMPT, files: [] }, t);
     return { ok: looksLikePong(result.text), ms: Date.now() - started, ref: result.ref ?? ref, text: result.text };
-  } catch (e) {
-    return { ok: false, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e) };
+  } catch (thrown) {
+    const snapshot = (await saveFailure(page, failuresDir(siteDir(dataDir, adapter.id)), thrown)) ?? undefined;
+    const e = await checkedLoginError(page, adapter, thrown);
+    return { ok: false, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e), snapshot };
   } finally {
     await context.close().catch(() => {});
+    if (opts.copy) rmSync(profile, { recursive: true, force: true });
   }
 }

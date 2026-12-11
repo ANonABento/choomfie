@@ -1,14 +1,27 @@
 /**
- * Ambition's undocumented Waymond endpoints, as observed 2026-11-04.
- * See docs/_research/ambition-waymond.md (local-only). Every shape here can
- * change without notice — parse defensively and fail with a clear message.
+ * Ambition's undocumented Waymond endpoints, as observed 2026-11-04 and again
+ * after the 2026-12 redesign. See docs/_research/ambition-waymond.md
+ * (local-only). Every shape here can change without notice — parse
+ * defensively and fail with a clear message.
+ *
+ * Where to look when it changes: the app ships a generated map of its whole
+ * API (`validators.gen-*.js` among its scripts: `"GET /api/…": [name, schema]`).
+ * Every endpoint below was in it on 2026-12-11.
  */
 
 export const APP_ORIGIN = "https://app.ambition.inc";
 export const API_ORIGIN = "https://api-production.ambition.inc";
 
+/**
+ * A link to a conversation. `/chat/<id>` still redirects to wherever the
+ * conversation lives now (its thread in the owner's space), so links stay
+ * short and survive the next move.
+ */
 export const chatUrl = (conversationId?: string) =>
-  conversationId ? `${APP_ORIGIN}/chat/${conversationId}` : `${APP_ORIGIN}/chat?new=1`;
+  conversationId ? `${APP_ORIGIN}/chat/${conversationId}` : `${APP_ORIGIN}/chat`;
+
+/** Answers 401 signed out, 200 signed in (checked 2026-12-11): the kit's login test. */
+export const AUTH_CHECK_URL = `${API_ORIGIN}/api/user-profile?basic=true`;
 export const turnUrl = (conversationId: string) =>
   `${API_ORIGIN}/api/waymond/conversations/${conversationId}/turn`;
 export const messagesUrl = (conversationId: string) =>
@@ -291,20 +304,96 @@ export function hasWaitingCard(raw: unknown, conversationId: string): boolean {
   return Array.isArray(v) ? v.length > 0 : typeof v === "number" ? v > 0 : !!v;
 }
 
-export const CONVERSATION_PATH_RE = /\/chat\/([0-9a-f-]{36})(?:[/?#]|$)/;
-
 /** Waymond's per-chat memory switch (the eye-slash button): `PUT {private: true}`. */
 export const memoryPrivateUrl = (conversationId: string) =>
   `${API_ORIGIN}/api/conversations/${encodeURIComponent(conversationId)}/memory-private`;
 
-/** The app's send request; its body names the conversation before any answer streams. */
-export const CHAT_SEND_URL = `${API_ORIGIN}/api/waymond/chat`;
+/*
+ * Where conversations live (2026-12 redesign). Waymond chats moved into the
+ * owner's personal room, "Your space". Its main box is one long-running
+ * conversation (the owner's own, never ours); every other conversation is a
+ * thread there, rooted at its first user message. Message ids are the same in
+ * the room and in `conversations/<id>/messages`, so reading didn't change:
+ * only where a message is typed did.
+ *
+ * - New conversation: the room's "New thread" composer (`?thread=new&in=chat`).
+ *   Its send is `POST …/channels/<ch>/messages {new_thread: true}`, whose
+ *   reply is the thread's root message.
+ * - Follow-up: the thread's own composer (`?thread=<root>`); sent over the
+ *   app's websocket, so there is no request to read an id from.
+ * - Chats from before the move that had only one exchange became a lone
+ *   message (place `message`). A reply in a thread under it starts a *new*
+ *   conversation that sees that message (observed: it recalled a word only
+ *   the old message held), so the chat carries on under a new id.
+ */
 
-/** `conversation_id` from a `POST /api/waymond/chat` body, or null. */
-export function conversationIdFromSend(body: string | null | undefined): string | null {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const placeUrl = (conversationId: string) => `${API_ORIGIN}/api/conversations/${encodeURIComponent(conversationId)}/place`;
+/** The owner's personal room ("Your space"): `{id, chat_channel_id, …}`. */
+export const PERSONAL_SPACE_URL = `${API_ORIGIN}/api/communities/personal`;
+/** The owner's Waymond conversations, newest activity first, each with its `place`. */
+export const WAYMOND_CONVERSATIONS_URL = `${API_ORIGIN}/api/conversations/?waymond=true&limit=20&offset=0`;
+export const threadRepliesUrl = (place: { communityId: string; channelId: string }, rootId: string) =>
+  `${API_ORIGIN}/api/communities/${place.communityId}/channels/${place.channelId}/messages/${rootId}/replies?limit=50&compact=true`;
+export const newThreadPageUrl = (communityId: string) => `${APP_ORIGIN}/social/${communityId}?thread=new&in=chat`;
+export const threadPageUrl = (communityId: string, rootId: string) => `${APP_ORIGIN}/social/${communityId}?thread=${rootId}`;
+
+export interface Place {
+  /** `thread`, `message` (a lone message), `top` (the room's main conversation). */
+  kind: string;
+  communityId: string;
+  channelId: string;
+  threadId: string | null;
+  messageId: string | null;
+}
+
+export function parsePlace(raw: unknown): Place | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object" || typeof r.kind !== "string" || typeof r.community_id !== "string") return null;
+  const id = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
+  if (!id(r.community_id)) return null;
+  return { kind: r.kind, communityId: r.community_id, channelId: String(r.channel_id ?? ""), threadId: id(r.thread_id), messageId: id(r.message_id) };
+}
+
+/**
+ * The thread a conversation continues in: its own (`same`: the conversation
+ * keeps its id), or one under its lone message (a new conversation that sees
+ * it). Null when it can't be continued: the room's main conversation, or a
+ * place this code doesn't know.
+ */
+export function continueIn(place: Place | null): { communityId: string; rootId: string; same: boolean } | null {
+  if (place?.kind === "thread" && place.threadId) return { communityId: place.communityId, rootId: place.threadId, same: true };
+  if (place?.kind === "message" && place.messageId) return { communityId: place.communityId, rootId: place.messageId, same: false };
+  return null;
+}
+
+/** From the conversations list: the one living in the thread rooted at `rootId`. */
+export function conversationInThread(raw: unknown, rootId: string): string | null {
+  const list = Array.isArray(raw) ? raw : [];
+  for (const c of list) {
+    const r = c as { id?: unknown; place?: { thread_id?: unknown } } | null;
+    if (r?.place?.thread_id === rootId && typeof r.id === "string" && UUID.test(r.id)) return r.id;
+  }
+  return null;
+}
+
+/** From a thread's replies: the conversation Waymond answered in (`waymond.conversation_id`). */
+export function conversationFromReplies(raw: unknown): string | null {
+  const list = (raw as { messages?: unknown })?.messages;
+  for (const m of Array.isArray(list) ? list : []) {
+    const id = (m as { waymond?: { conversation_id?: unknown } } | null)?.waymond?.conversation_id;
+    if (typeof id === "string" && UUID.test(id)) return id;
+  }
+  return null;
+}
+
+/** The thread a page shows: `?main=thread:<id>` (after sending a new thread) or `?thread=<id>`. */
+export function threadIdFromUrl(url: string): string | null {
   try {
-    const id = (JSON.parse(body ?? "") as { conversation_id?: unknown }).conversation_id;
-    return typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) ? id : null;
+    const q = new URL(url).searchParams;
+    const id = q.get("main")?.replace(/^thread:/, "") ?? q.get("thread");
+    return id && UUID.test(id) ? id : null;
   } catch {
     return null;
   }
@@ -313,8 +402,10 @@ export function conversationIdFromSend(body: string | null | undefined): string 
 /**
  * Files Waymond made in its workspace (images, PDFs, scripts) are linked as
  * `[label](/chat?workspace=<path>&owner=<id>)` — a path inside its own app,
- * which is a dead link anywhere else. The app reads them through
- * `workspace/file`: JSON with the text inline, or a `download_url` for bytes.
+ * which is a dead link anywhere else (the room shows them under
+ * `/social/<space>?workspace=…` now, so any app path with a `workspace`
+ * query counts). The app reads them through `workspace/file`: JSON with the
+ * text inline, or a `download_url` for bytes.
  */
 export interface WorkspaceLink {
   path: string;
@@ -327,8 +418,9 @@ const APP_LINK_RE = /\]\((\/[^)\s]*)\)/g;
 export function workspaceLinks(text: string): WorkspaceLink[] {
   const seen = new Map<string, WorkspaceLink>();
   for (const [, href] of text.matchAll(APP_LINK_RE)) {
-    if (!href.startsWith("/chat?workspace=")) continue;
-    const q = new URLSearchParams(href.slice(href.indexOf("?")));
+    const at = href.indexOf("?");
+    if (at < 0) continue;
+    const q = new URLSearchParams(href.slice(at));
     const path = q.get("workspace");
     if (path) seen.set(`${path}\n${q.get("owner")}`, { path, owner: q.get("owner") });
   }

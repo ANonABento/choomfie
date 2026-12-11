@@ -139,9 +139,18 @@ export interface SiteAdapter {
   /** Link to a conversation, for messages that point the owner at the site. */
   chatUrl(ref?: string): string;
   /**
-   * Is this profile signed in? For `webbrain sites`. Default: open `chatUrl()`
-   * and see whether the site keeps us there or sends us to sign in. Only for a
-   * site that shows a logged-out page at the chat URL instead of redirecting.
+   * A JSON endpoint of the site's that answers 401/403 when signed out (a
+   * "who am I" or profile route). The surest login test there is: with one,
+   * `webbrain sites` asks it, and the kit checks a failed turn against it, so
+   * a page that merely moved is reported as a layout change, never as "log
+   * in" (Ambition's 2026-12 redesign sent every message to a new URL, and the
+   * URL-based guess told the owner to log in while they were logged in).
+   */
+  authCheckUrl?: string;
+  /**
+   * Is this profile signed in? For `webbrain sites`. Default: `authCheckUrl`
+   * if there is one, else open `chatUrl()` and see whether the site keeps us
+   * there or sends us to sign in.
    */
   loggedIn?(page: Page): Promise<boolean>;
   /** What the site's terms say about driving it with a bot; `webbrain sites` shows it. */
@@ -189,10 +198,29 @@ export class LoginRequiredError extends Error {
   }
 }
 
-/** The site's page layout moved and a control the adapter needs is gone. */
+/**
+ * The site's page layout moved and a control the adapter needs is gone. Pass
+ * the page's URL when you have it: where the site actually landed is usually
+ * the first clue to what changed.
+ */
 export class LayoutChangedError extends Error {
-  constructor(adapter: Pick<SiteAdapter, "label">, what: string) {
-    super(`${adapter.label}: ${what} (the page layout may have changed).`);
+  constructor(
+    adapter: Pick<SiteAdapter, "label">,
+    what: string,
+    readonly url?: string
+  ) {
+    super(`${adapter.label}: ${what} (the page layout may have changed${url ? `; the page was at ${pagePath(url)}` : ""}).`);
     this.name = "LayoutChangedError";
+  }
+}
+
+/** Path and query of a URL, cut short: enough to say where a page landed. */
+export function pagePath(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = `${u.pathname}${u.search}`;
+    return path.length > 80 ? `${path.slice(0, 79)}…` : path;
+  } catch {
+    return url.slice(0, 80);
   }
 }

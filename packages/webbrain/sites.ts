@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { SiteAdapter, SiteTerms } from "./adapter.ts";
 import { engineFor, launchContext, profileName } from "./engine/launch.ts";
 import { listProfiles, profileInUse } from "./paths.ts";
+import { signedIn } from "./page-fetch.ts";
 
 export type SiteState = "logged-in" | "logged-out" | "never" | "busy" | "unknown";
 
@@ -86,6 +87,9 @@ async function profileStatus(dataDir: string, adapter: SiteAdapter, opts: { chec
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     if (adapter.loggedIn) return { ...base, state: (await adapter.loggedIn(page)) ? "logged-in" : "logged-out" };
+    // The site's own answer beats reading where a page landed: a redesign moves pages, not sessions.
+    const known = await signedIn(page, adapter);
+    if (known !== undefined) return { ...base, state: known ? "logged-in" : "logged-out" };
     await page.goto(adapter.chatUrl(), { waitUntil: "domcontentloaded", timeout: 30_000 });
     // Sign-in redirects often happen in the page's script, after the first load.
     await page.waitForTimeout(3_000);
