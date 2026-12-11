@@ -58,6 +58,24 @@ export async function pageFetchBytes(page: Page, url: string, maxBytes: number):
 }
 
 /**
+ * Is this profile signed in, by the site's own word? Asks `authCheckUrl` from
+ * the site's origin (opening `loginUrl` first when the page is elsewhere):
+ * 401/403 → false, success → true. Undefined when the site has no auth check
+ * or it couldn't be asked: then nobody knows, and nothing should be decided.
+ */
+export async function signedIn(page: Page, site: Pick<SiteAdapter, "authCheckUrl" | "loginUrl">): Promise<boolean | undefined> {
+  if (!site.authCheckUrl) return undefined;
+  try {
+    if (!page.url().startsWith(new URL(site.loginUrl).origin)) await page.goto(site.loginUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    const { status } = await pageFetch(page, site.authCheckUrl);
+    if (status === 401 || status === 403) return false;
+    return status < 400 ? true : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * `pageFetch` for an endpoint that must succeed: 401/403 means the site wants
  * a login (`LoginRequiredError`), any other failure throws with the status and
  * the start of the body. Returns the parsed JSON.

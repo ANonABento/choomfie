@@ -39,7 +39,8 @@ Fill every `TODO` in `adapter.ts`. Rules:
 
 - Use `t.human.type` / `t.human.submit` for input, never `fill` + `press` directly — that pacing is the anti-detection layer.
 - Call `t.started(ref)` as soon as the conversation id is known.
-- Throw `LoginRequiredError` for a logged-out page and `LayoutChangedError` for a missing control, so the owner gets an actionable message.
+- Throw `LoginRequiredError` for a logged-out page and `LayoutChangedError` (with `page.url()` as its third argument) for a missing control, so the owner gets an actionable message. Set `authCheckUrl` to an endpoint that answers 401/403 signed out (find one in `network.jsonl`): the kit then checks every failed turn against it, so a moved page is never reported as "log in". See "Surviving a redesign" in docs/webbrain.md.
+- Select by the app's own hooks (`data-testid`, `data-affordance-id`, `data-component`, role + aria-label), never by placeholder text, and never fall back to "any textbox".
 - Throw `QuotaReachedError(label, parseResetAt(text))` (from `@choomfie/webbrain`) when the site says its free allowance is spent ("You've reached your limit… resets in 3 hours"): free benches the brain until then. If the recording doesn't show that message, leave a `TODO` naming it.
 - Set `terms: { automation, checked, note }` from the site's terms of use (read them; `forbidden` if they ban bots or automated access).
 - If it generates images, music or video, return them as `files` (a reply can be files alone: give `waitForSettledText` a `hasContent`, and treat a picture or track still loading as busy; Gemini's pictures are `blob:` URLs to copy through a canvas, its tracks an https `<video>` src for `pageFetchBytes`) and add the id to the `media` bucket's `brains` in `plugins/free/buckets.ts`.

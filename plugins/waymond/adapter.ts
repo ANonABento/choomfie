@@ -1,10 +1,13 @@
 /**
  * Waymond on Ambition, as a web-brain adapter.
  *
- * Sending goes through the UI (the request body of `POST /api/waymond/chat`
- * is unknown and the UI is the path a real user takes). Reading goes through
- * `/turn` + `/messages`, the JSON the web app itself polls, which is far
- * sturdier than scraping rendered text. Parsing lives in api.ts.
+ * Sending goes through the UI, the path a real user takes: each Discord chat
+ * is a thread in the owner's space (api.ts has the room/thread model).
+ * Reading goes through `/turn` + `/messages`, the JSON the web app itself
+ * polls, which is far sturdier than scraping rendered text — it came through
+ * the 2026-12 redesign untouched while every page moved. Parsing lives in
+ * api.ts; whether a failure means "log in" is the kit's call, from
+ * `authCheckUrl`, never a guess from where a page landed.
  */
 
 import { basename } from "node:path";
@@ -16,17 +19,27 @@ import {
   pageFetchOk,
   type Page,
   type SiteAdapter,
+  type TurnContext,
 } from "@choomfie/webbrain";
 import { AUTO_MODE, continueAfterToolCap, planContext, stripNarration, WAYMOND_MODES } from "./modes.ts";
 import {
   API_ORIGIN,
   APP_ORIGIN,
+  AUTH_CHECK_URL,
   absoluteLinks,
-  CHAT_SEND_URL,
-  CONVERSATION_PATH_RE,
-  conversationIdFromSend,
   answerState,
   chatUrl,
+  continueIn,
+  conversationFromReplies,
+  conversationInThread,
+  newThreadPageUrl,
+  parsePlace,
+  PERSONAL_SPACE_URL,
+  placeUrl,
+  threadIdFromUrl,
+  threadPageUrl,
+  threadRepliesUrl,
+  WAYMOND_CONVERSATIONS_URL,
   hasWaitingCard,
   lateMessages,
   memoryPrivateUrl,
@@ -55,14 +68,20 @@ import {
 } from "./api.ts";
 
 /**
- * The chat field. Ambition's redesign (2026-11) replaced the plain
- * "Ask Waymond..." box with a collapsed live composer: a textarea labelled
- * "Message Waymond" whose placeholder is the nudge "Ask Waymond" until it
- * opens, when it becomes "Ask Waymond...". The old placeholder is kept so a
- * page that hasn't picked up the new shell still sends.
+ * The boxes a Discord chat types into, by the app's own automation hooks
+ * (`data-affordance-id`), which outlived two redesigns of the markup around
+ * them. Never by placeholder text, and never the room's main box: that is the
+ * owner's own long-running conversation with Waymond, and a message typed
+ * there would land in it. No match → a layout error, not a guess.
  */
-const COMPOSER = '[data-component="ChatComposer"] textarea, [placeholder="Ask Waymond..."]';
-const LEGACY_PLACEHOLDER = "Ask Waymond...";
+const NEW_THREAD_BOX = '[data-affordance-id="community.new-thread.composer.input"]';
+const threadBox = (rootId: string) => `[data-affordance-id="community.chat-thread.${rootId}.composer.input"]`;
+/** A box's composer (it holds the attach input and attachment chips): its hook without `.input`. */
+const composerOf = (box: string) => box.replace(".composer.input", ".composer");
+/** A new thread's send: its reply is the thread's root message. */
+const THREAD_SEND_RE = /\/api\/communities\/[^/]+\/channels\/[^/]+\/messages$/;
+/** Max wait for Waymond to open the conversation behind a new thread (observed ~1.5s). */
+const FIND_CONVERSATION_MS = 60_000;
 /** Max wait for tool calls to attach after the text lands (observed ~2.3s). */
 const SETTLE_MS = 8_000;
 const SETTLE_POLL_MS = 800;
@@ -107,34 +126,15 @@ async function withAppActions(page: Page, offers: Offer[]): Promise<Offer[]> {
   return out;
 }
 
-/**
- * Signed out, `/chat` no longer redirects: it shows Ambition's public landing
- * (a poster wall with a "Sign in" button) at the same URL. So the URL can't
- * tell, and the page has to.
- */
-const LANDING = '[data-component="PosterLanding"]';
-async function signedOut(page: Page): Promise<boolean> {
-  return page
-    .evaluate(
-      (landing: string) =>
-        !!document.querySelector(landing) ||
-        [...document.querySelectorAll("a, button")].some((e) => /^\s*sign in\s*$/i.test(e.textContent ?? "")),
-      LANDING
-    )
-    .catch(() => false);
-}
-
-/** Open the chat and wait for the message box, or the signed-out landing. */
-async function openComposer(page: Page, url: string) {
+/** Open a page and wait for its message box. Missing → a layout error carrying where the page landed. */
+async function openComposer(page: Page, url: string, box: string) {
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  const composer = page.locator(COMPOSER).first();
+  const composer = page.locator(box).first();
   try {
-    await page.locator(`${COMPOSER}, ${LANDING}`).first().waitFor({ state: "visible", timeout: 30_000 });
+    await composer.waitFor({ state: "visible", timeout: 30_000 });
   } catch {
-    // neither showed: decided below
+    throw new LayoutChangedError(ID, "the message box never appeared", page.url());
   }
-  if (!page.url().startsWith(`${APP_ORIGIN}/chat`) || (await signedOut(page))) throw new LoginRequiredError(ID);
-  if (!(await composer.isVisible())) throw new LayoutChangedError(ID, "the message box never appeared");
   return composer;
 }
 
@@ -146,26 +146,83 @@ async function onApp(page: Page) {
 /**
  * The composer keeps attachments as a draft until the message is sent, and
  * the draft survives reloads — a send that failed after attaching would leak
- * its files into the next message. So every send starts by clearing it.
- * Scoped to the composer (the element holding both the message box and the
- * attach button), so no other "Remove …" control on the page is touched.
+ * its files into the next message. So every send starts by clearing it,
+ * scoped to this composer, so no other "Remove …" control is touched.
  */
-async function clearDraftAttachments(page: Page): Promise<void> {
+async function clearDraftAttachments(page: Page, composer: string): Promise<void> {
   for (let i = 0; i < 20; i++) {
-    const removed = await page.evaluate((placeholder: string) => {
-      const root = document.querySelector('[data-component="ChatComposer"]');
-      let box: Element | null = root ?? document.querySelector(`[placeholder="${placeholder}"]`);
-      if (!root) {
-        while (box && !box.querySelector('button[aria-label="Attach files"]')) box = box.parentElement;
-      }
-      const btn = box?.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    }, LEGACY_PLACEHOLDER);
-    if (!removed) return;
+    const remove = page.locator(`${composer} button[aria-label^="Remove "]`).first();
+    if (!(await remove.count())) return;
+    await remove.click();
     await page.waitForTimeout(150);
   }
+}
+
+/**
+ * Where a turn types: a thread's box, or a new thread's. `ref`: the
+ * conversation the message will land in, when one already lives there — its
+ * messages are the baseline, so an earlier answer is never read as the new one.
+ */
+interface Target {
+  url: string;
+  box: string;
+  communityId: string;
+  channelId?: string;
+  rootId?: string;
+  ref?: string;
+}
+
+/** Login trouble passes through; any other failure to read means "don't know". */
+const orNull = (e: unknown) => {
+  if (e instanceof LoginRequiredError) throw e;
+  return null;
+};
+
+async function targetFor(page: Page, ref: string | undefined, t: TurnContext): Promise<Target> {
+  if (ref) {
+    const place = parsePlace(await getJson(page, placeUrl(ref)).catch(orNull));
+    const where = continueIn(place);
+    if (where) {
+      const target = { url: threadPageUrl(where.communityId, where.rootId), box: threadBox(where.rootId), communityId: where.communityId, channelId: place?.channelId, rootId: where.rootId };
+      if (where.same) return { ...target, ref };
+      // A lone message from before the move: a thread under it may already hold a conversation
+      // (an earlier turn started it); its Waymond replies name it.
+      const existing = target.channelId
+        ? conversationFromReplies(await getJson(page, threadRepliesUrl({ communityId: where.communityId, channelId: target.channelId }, where.rootId)).catch(orNull))
+        : null;
+      t.log?.("moved", { from: ref, root: where.rootId, to: existing });
+      return { ...target, ref: existing ?? undefined };
+    }
+    t.notice(`Waymond's earlier conversation here can't be continued (Ambition moved it: ${place?.kind ?? "gone"}) — starting a new one.`);
+  }
+  const space = (await getJson(page, PERSONAL_SPACE_URL)) as { id?: unknown; chat_channel_id?: unknown } | undefined;
+  if (typeof space?.id !== "string") throw new LayoutChangedError(ID, "couldn't find your space (communities/personal)", page.url());
+  return {
+    url: newThreadPageUrl(space.id),
+    box: NEW_THREAD_BOX,
+    communityId: space.id,
+    channelId: typeof space.chat_channel_id === "string" ? space.chat_channel_id : undefined,
+  };
+}
+
+/**
+ * The conversation Waymond opened for the thread rooted at `rootId`: from the
+ * conversations list (each carries its place), or failing that from the
+ * thread's replies (each Waymond reply names its conversation).
+ */
+async function findConversation(page: Page, target: Target, rootId: string, t: TurnContext): Promise<string> {
+  const started = Date.now();
+  for (let i = 0; Date.now() - started < FIND_CONVERSATION_MS; i++) {
+    await page.waitForTimeout(1_500);
+    const id =
+      conversationInThread(await getJson(page, WAYMOND_CONVERSATIONS_URL).catch(orNull), rootId) ??
+      (target.channelId && i % 3 === 2
+        ? conversationFromReplies(await getJson(page, threadRepliesUrl({ communityId: target.communityId, channelId: target.channelId }, rootId)).catch(orNull))
+        : null);
+    if (id) return id;
+  }
+  t.log?.("lost", { root: rootId });
+  throw new Error(`the message was sent, but Waymond hadn't opened a conversation for it after ${FIND_CONVERSATION_MS / 1000}s — ${threadPageUrl(target.communityId, rootId)}`);
 }
 
 /**
@@ -238,14 +295,14 @@ export async function withFiles(page: Page, text: string): Promise<{ text: strin
 }
 
 /** Put files on the composer's hidden file input and wait until each shows as attached. */
-async function attach(page: Page, files: string[]): Promise<void> {
-  const input = page.locator('[data-component="ChatComposer"] input[type="file"], input[type="file"]').first();
-  if (!(await input.count())) throw new LayoutChangedError(ID, "the attach control is gone");
+async function attach(page: Page, composer: string, files: string[]): Promise<void> {
+  const input = page.locator(`${composer} input[type="file"]`).first();
+  if (!(await input.count())) throw new LayoutChangedError(ID, "the attach control is gone", page.url());
   await input.setInputFiles(files);
   for (const file of files) {
     const name = basename(file);
     try {
-      await page.locator(`button[aria-label="Remove ${name.replace(/"/g, '\\"')}"]`).first().waitFor({ timeout: 30_000 });
+      await page.locator(`${composer} button[aria-label="Remove ${name.replace(/"/g, '\\"')}"]`).first().waitFor({ timeout: 30_000 });
     } catch {
       throw new Error(`Waymond didn't accept the attachment ${name}`);
     }
@@ -257,6 +314,7 @@ export const waymondAdapter: SiteAdapter = {
   // Its cloud sandbox: repos, builds, CAD, browsing, and pictures (not music or video).
   capabilities: ["agentic", "web-search", "image-gen", "vision"],
   loginUrl: `${APP_ORIGIN}/chat`,
+  authCheckUrl: AUTH_CHECK_URL,
   chatUrl,
   modes: WAYMOND_MODES,
   defaultMode: AUTO_MODE,
@@ -264,36 +322,34 @@ export const waymondAdapter: SiteAdapter = {
   taskContext: planContext,
   continueAfter: continueAfterToolCap,
 
-  async loggedIn(page) {
-    try {
-      await openComposer(page, chatUrl());
-      return true;
-    } catch (e) {
-      if (e instanceof LoginRequiredError) return false;
-      throw e;
-    }
-  },
-
   async turn(page, { text, files, mode }, t) {
-    const composer = await openComposer(page, chatUrl(t.ref));
-
-    let ref = t.ref;
+    await onApp(page);
+    const target = await targetFor(page, t.ref, t);
+    let ref = target.ref;
     const baseline = new Set(ref ? parseMessages(await getJson(page, messagesUrl(ref))).map((m) => m.id) : []);
 
-    await clearDraftAttachments(page);
-    if (files.length) await attach(page, files);
+    const composer = await openComposer(page, target.url, target.box);
+    const box = composerOf(target.box);
+    await clearDraftAttachments(page, box);
+    if (files.length) await attach(page, box, files);
     await t.human.type(composer, text);
-    // A new chat's URL only changes once the whole answer has streamed, so the
-    // conversation id comes from the send request instead.
-    const sent = ref
+    // A new thread's root id comes back from its send; the page's URL names it too, a moment later.
+    const posted = target.rootId
       ? null
-      : page.waitForRequest((r) => r.method() === "POST" && r.url().startsWith(CHAT_SEND_URL), { timeout: 30_000 });
+      : page
+          .waitForResponse((r) => r.request().method() === "POST" && THREAD_SEND_RE.test(r.url()), { timeout: 30_000 })
+          .then((r) => r.json() as Promise<{ id?: unknown }>)
+          .catch(() => null);
     await t.human.submit(() => composer.press("Enter"));
 
     if (!ref) {
-      const id = conversationIdFromSend((await sent!).postData()) ?? CONVERSATION_PATH_RE.exec(page.url())?.[1];
-      if (!id) throw new LayoutChangedError(ID, "couldn't tell which conversation the message started");
-      ref = id;
+      let rootId = target.rootId;
+      if (!rootId) {
+        const sent = await posted;
+        rootId = (typeof sent?.id === "string" ? sent.id : null) ?? threadIdFromUrl(page.url()) ?? undefined;
+      }
+      if (!rootId) throw new LayoutChangedError(ID, "couldn't tell which thread the message started", page.url());
+      ref = await findConversation(page, target, rootId, t);
       // Chats from Discord stay out of Waymond's memory, so nothing in them
       // resurfaces elsewhere (a community chat it answers in).
       await pageFetchOk(page, memoryPrivateUrl(ref), ID, {

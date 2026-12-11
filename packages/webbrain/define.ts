@@ -35,7 +35,8 @@ import {
   type PluginContext,
 } from "@choomfie/shared";
 import type { Page } from "patchright";
-import { LoginRequiredError, type SiteAdapter, type TurnContext, type TurnResult } from "./adapter.ts";
+import { LayoutChangedError, LoginRequiredError, type SiteAdapter, type TurnContext, type TurnResult } from "./adapter.ts";
+import { checkedLoginError, failuresDir, saveFailure } from "./failures.ts";
 import { engineFor, launchContext } from "./engine/launch.ts";
 import { createHuman, Pacer } from "./engine/human.ts";
 import { joinRef, listProfiles, outboxDir, profileDir, siteDir, splitRef } from "./paths.ts";
@@ -175,6 +176,8 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
     /** The accounts logged in on this site (`webbrain login <id> --profile 2` adds one); at least profile 1. */
     const profiles = ((l) => (l.length ? l : [1]))(listProfiles(ctx.DATA_DIR, adapter.id, engine));
     const outbox = outboxDir(ctx.DATA_DIR, adapter.id);
+    /** Screenshot + outline of each page a turn failed on (`bun run webbrain log <id>` shows the path). */
+    const failures = failuresDir(siteDir(ctx.DATA_DIR, adapter.id));
     /** What each turn did (`bun run webbrain log <id>`): the daemon's stderr isn't kept anywhere. */
     const turnLog = new JsonlLog(join(siteDir(ctx.DATA_DIR, adapter.id), "turns.jsonl"), undefined, "webbrain");
     const logEvent = (chatKey: string, event: string, detail: Record<string, unknown> = {}) =>
@@ -454,7 +457,10 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
                   });
                   return r;
                 },
-                (e) => {
+                async (thrown) => {
+                  // The page as it failed, then the error checked against the site's own login check.
+                  const snapshot = isQuotaReached(thrown) || turn.stop ? null : await saveFailure(page, failures, thrown);
+                  const e = await checkedLoginError(page, adapter, thrown);
                   const detail = (e as { detail?: unknown } | null)?.detail;
                   logEvent(message.chatKey, "error", {
                     ms: Date.now() - t0,
@@ -462,6 +468,8 @@ function webBrainRuntime(adapter: SiteAdapter, opts: WebBrainOptions = {}): WebB
                     kind: e instanceof Error ? e.name : typeof e,
                     // The site's own words (a quota message), so the log says what it actually said.
                     ...(typeof detail === "string" ? { detail: detail.slice(0, 500) } : {}),
+                    ...(e instanceof LayoutChangedError && e.url ? { url: e.url } : {}),
+                    ...(snapshot ? { snapshot } : {}),
                   });
                   throw e;
                 }

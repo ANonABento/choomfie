@@ -15,7 +15,11 @@ import {
 const ORIGIN = "__ORIGIN__";
 const ID = { id: "__ID__", label: "__LABEL__" };
 
-/** From controls-before.json / aria-before.txt. Prefer aria-label, placeholder, role, data-testid. */
+/**
+ * From controls-before.json / aria-before.txt. Prefer the app's own hooks —
+ * data-testid, data-affordance-id, data-component — then role + aria-label.
+ * Placeholder and button text change with every copy edit; avoid them.
+ */
 const SELECTORS = {
   composer: "TODO",          // the message box
   lastAnswer: "TODO",        // the newest assistant message
@@ -28,6 +32,9 @@ const CONVERSATION_RE = /TODO/;
 export const __ID_CAMEL__Adapter: SiteAdapter = {
   ...ID,
   loginUrl: `${ORIGIN}/`,
+  // An endpoint that answers 401/403 when signed out (network.jsonl: a profile or "me" route).
+  // The kit decides "log in" vs "layout changed" with it; without one, it trusts the guess below.
+  authCheckUrl: "TODO",
   chatUrl: (ref) => (ref ? `${ORIGIN}/TODO/${ref}` : `${ORIGIN}/TODO`),
 
   async turn(page, { text }, t) {
@@ -36,9 +43,9 @@ export const __ID_CAMEL__Adapter: SiteAdapter = {
     try {
       await composer.waitFor({ state: "visible", timeout: 30_000 });
     } catch {
-      // TODO: tell "logged out" apart from "layout changed" (e.g. a sign-in URL or button).
+      // A best guess; with `authCheckUrl` set, the kit corrects it from the site's answer.
       if (!page.url().startsWith(ORIGIN)) throw new LoginRequiredError(ID);
-      throw new LayoutChangedError(ID, "the message box never appeared");
+      throw new LayoutChangedError(ID, "the message box never appeared", page.url());
     }
 
     const answers = page.locator(SELECTORS.lastAnswer);

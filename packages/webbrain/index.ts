@@ -10,6 +10,7 @@ export { defineWebBrain, defineWebBrains, framePrompt, modePrompt, originalName,
 export {
   LoginRequiredError,
   LayoutChangedError,
+  pagePath,
   type SiteAdapter,
   type SiteTerms,
   type SiteMode,
@@ -23,9 +24,10 @@ export {
 } from "./adapter.ts";
 export { QuotaReachedError, parseResetAt } from "@choomfie/shared";
 export { isLookOnly, runCalls, toolGuide, type CodeBlock } from "./local-tools.ts";
-export { pageFetch, pageFetchBytes, pageFetchOk, type PageFetchResult } from "./page-fetch.ts";
+export { pageFetch, pageFetchBytes, pageFetchOk, signedIn, type PageFetchResult } from "./page-fetch.ts";
+export { checkedLoginError, outlinePage, saveFailure, type PageOutline } from "./failures.ts";
 export { waitForSettledText, type SettleOptions } from "./settle.ts";
 export { launchContext, type EngineName } from "./engine/launch.ts";
-export { siteDir, profileDir, outboxDir, profileInUse } from "./paths.ts";
+export { siteDir, profileDir, outboxDir, profileInUse, copyProfile } from "./paths.ts";
 export { TabPool } from "./tabs.ts";
 export { LateWatch } from "./watch.ts";

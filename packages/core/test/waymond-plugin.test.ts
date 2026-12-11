@@ -3,8 +3,12 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { parseTaskList } from "@choomfie/shared";
 import {
-  CONVERSATION_PATH_RE,
-  conversationIdFromSend,
+  chatUrl,
+  continueIn,
+  conversationFromReplies,
+  conversationInThread,
+  parsePlace,
+  threadIdFromUrl,
   hasWaitingCard,
   answerState,
   lateMessages,
@@ -105,13 +109,60 @@ describe("waymond api parsing", () => {
     expect(hasWaitingCard({ total: 1, conversations: { other: 1 } }, "c")).toBe(false);
   });
 
-  test("conversation id is read from the chat URL", () => {
-    const id = "f96c82f8-2298-485d-8e76-3317bba629f2";
-    expect(CONVERSATION_PATH_RE.exec(`https://app.ambition.inc/chat/${id}`)?.[1]).toBe(id);
-    expect(CONVERSATION_PATH_RE.exec("https://app.ambition.inc/chat?new=1")).toBeNull();
-    expect(conversationIdFromSend(JSON.stringify({ messages: [], conversation_id: id }))).toBe(id);
-    expect(conversationIdFromSend("not json")).toBeNull();
-    expect(conversationIdFromSend(JSON.stringify({ conversation_id: "../x" }))).toBeNull();
+});
+
+describe("conversations as threads in the owner's space (observed 2026-12-11)", () => {
+  const SPACE = "2db02f2d-abd8-497c-950c-5b763db81195";
+  const CH = "bf057b74-7bf3-4ac9-9923-ab936736f489";
+  const ROOT = "07273a17-042b-4d13-8a43-1068807dc30a";
+  const CONV = "b47c45e2-b2c8-409e-9c6e-af15ebef0e9d";
+  const place = (kind: string, over: Record<string, unknown> = {}) => ({
+    kind,
+    community_id: SPACE,
+    channel_id: CH,
+    thread_id: null,
+    message_id: null,
+    address: `/social/${SPACE}`,
+    ...over,
+  });
+
+  test("a thread continues in place; a lone message starts a thread under it; the main box never", () => {
+    expect(continueIn(parsePlace(place("thread", { thread_id: ROOT })))).toEqual({ communityId: SPACE, rootId: ROOT, same: true });
+    expect(continueIn(parsePlace(place("message", { message_id: ROOT })))).toEqual({ communityId: SPACE, rootId: ROOT, same: false });
+    // The room's main conversation is the owner's own: never typed into.
+    expect(continueIn(parsePlace(place("top")))).toBeNull();
+    expect(continueIn(parsePlace(null))).toBeNull();
+    expect(continueIn(parsePlace(place("thread", { thread_id: "../x" })))).toBeNull();
+    expect(parsePlace({ kind: "thread", community_id: "not-an-id" })).toBeNull();
+  });
+
+  test("the conversation behind a thread: from the list's places, or from a Waymond reply", () => {
+    const list = [
+      { id: "dec5dcb9-992d-4b62-bbf9-b5d93fb2e0dc", place: place("top") },
+      { id: CONV, place: place("thread", { thread_id: ROOT }) },
+    ];
+    expect(conversationInThread(list, ROOT)).toBe(CONV);
+    expect(conversationInThread(list, "7ace4f83-ccc6-4e14-8f02-63b0890067f4")).toBeNull();
+    expect(conversationInThread({ error: "x" }, ROOT)).toBeNull();
+    const replies = {
+      messages: [
+        { id: "u", sender: { username: "iab" }, waymond: null },
+        { id: "w", sender: { username: "waymond" }, waymond: { conversation_id: CONV, tools: [] } },
+      ],
+    };
+    expect(conversationFromReplies(replies)).toBe(CONV);
+    expect(conversationFromReplies({ messages: [] })).toBeNull();
+  });
+
+  test("the thread a page shows, after a send or when opened", () => {
+    expect(threadIdFromUrl(`https://app.ambition.inc/social/${SPACE}?main=thread:${ROOT}`)).toBe(ROOT);
+    expect(threadIdFromUrl(`https://app.ambition.inc/social/${SPACE}?thread=${ROOT}`)).toBe(ROOT);
+    expect(threadIdFromUrl(`https://app.ambition.inc/social/${SPACE}?thread=new&in=chat`)).toBeNull();
+    expect(threadIdFromUrl("not a url")).toBeNull();
+  });
+
+  test("links still go through /chat/<id>, which redirects to the thread", () => {
+    expect(chatUrl(CONV)).toBe(`https://app.ambition.inc/chat/${CONV}`);
   });
 });
 
@@ -313,6 +364,11 @@ describe("workspace files (link shape observed 2026-11-06)", () => {
       { path: "cards/v12/card.png", owner: OWNER },
       { path: "cards/v12/card.pdf", owner: OWNER },
     ]);
+    // The room's form of the same link (2026-12).
+    expect(workspaceLinks(`[zip](/social/2db02f2d-abd8-497c-950c-5b763db81195?workspace=plans%2Fa.zip&owner=${OWNER})`)).toEqual([
+      { path: "plans/a.zip", owner: OWNER },
+    ]);
+    expect(workspaceLinks("[profile](/social/x?person=%40waymond)")).toEqual([]);
     expect(workspaceFileUrl({ path: "a b/c.png", owner: null })).toBe(
       "https://api-production.ambition.inc/api/waymond/workspace/file?path=a%20b%2Fc.png"
     );

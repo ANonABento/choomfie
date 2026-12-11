@@ -10,8 +10,10 @@
  *                                        adds another account (its own allowance)
  *   bun run webbrain record <id> <url>   capture one hand-sent message, for
  *                                        writing an adapter (docs/webbrain.md)
- *   bun run webbrain doctor <id>         send "pong" through the adapter and
- *                                        check the answer (sends a real message)
+ *   bun run webbrain doctor <id> [--copy] send "pong" through the adapter and
+ *                                        check the answer (sends a real message);
+ *                                        --copy runs on a copy of the profile, so
+ *                                        it works while Choomfie has it open
  *   bun run webbrain doctor <id> --detect [--engine patchright|cloak|all]
  *                                        how botty the engine looks (throwaway
  *                                        profile, bot.sannysoft.com + own probes)
@@ -37,7 +39,7 @@ const USAGE = [
   "  bun run webbrain setup",
   "  bun run webbrain login <id> [--profile 2]   (another account on the same site)",
   "  bun run webbrain record <id> <url>",
-  "  bun run webbrain doctor <id> [--headed] [--profile 2]",
+  "  bun run webbrain doctor <id> [--headed] [--profile 2] [--copy]   (--copy: on a copy of the profile, while Choomfie runs)",
   "  bun run webbrain doctor <id> --tools [--headed]   (does it ask for ```run commands? nothing is run)",
   "  bun run webbrain doctor <id> --detect [--engine patchright|cloak|all] [--headed]",
   "  bun run webbrain log <id> [-n 40]",
@@ -191,9 +193,10 @@ try {
   } else if (command === "doctor") {
     const adapter = await loadAdapter(id);
     console.error(`${adapter.label}: sending "${PONG_PROMPT}" in a new chat…`);
-    const report = await doctor(dataDir, adapter, { headless: !rest.includes("--headed"), profile: profileArg() });
+    const report = await doctor(dataDir, adapter, { headless: !rest.includes("--headed"), profile: profileArg(), copy: rest.includes("--copy") });
     if (report.ok) console.error(`✅ pong in ${(report.ms / 1000).toFixed(1)}s (conversation ${report.ref})`);
     else console.error(`❌ ${report.error ?? `answer didn't contain pong: ${JSON.stringify(report.text?.slice(0, 200))}`}`);
+    if (report.snapshot) console.error(`   the page it failed on: ${report.snapshot} (+ .png)`);
     process.exit(report.ok ? 0 : 1);
   } else {
     throw new Error(`unknown command: ${command}\n${USAGE}`);

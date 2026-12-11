@@ -6,8 +6,9 @@
  * profile is a logged-in session.
  */
 
-import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { profileName, type EngineName } from "./engine/launch.ts";
 
 function ensure(dir: string): string {
@@ -69,4 +70,19 @@ export function profileInUse(dir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Chrome's lock files and caches: nothing a copy of a profile needs. */
+const NOT_COPIED = new Set(["SingletonLock", "SingletonSocket", "SingletonCookie", "Cache", "Code Cache", "GPUCache", "CacheStorage", "ScriptCache"]);
+
+/**
+ * A throwaway copy of a profile, for checking a site (`doctor --copy`)
+ * while the bot has the real one open: same cookies, so the same login, in a
+ * browser of its own. The caller deletes it. A copy taken mid-write can
+ * occasionally lose the newest cookie; it's for diagnosis, never for the bot.
+ */
+export function copyProfile(dir: string): string {
+  const copy = mkdtempSync(join(tmpdir(), "webbrain-profile-"));
+  cpSync(dir, copy, { recursive: true, filter: (src) => !NOT_COPIED.has(basename(src)) });
+  return copy;
 }
